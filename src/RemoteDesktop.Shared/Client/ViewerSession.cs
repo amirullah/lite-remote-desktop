@@ -29,7 +29,11 @@ public sealed class ViewerSession
         _channel = channel;
         _decoder = decoder;
         Files = new ViewerFileClient(m => _channel.SendAsync(m), channel.PeerFeatures);
+        Print = new ViewerPrintClient(m => _channel.SendAsync(m), channel.PeerFeatures, Files);
     }
+
+    /// <summary>Print on the host's printers (check <see cref="ViewerPrintClient.HostSupported"/>).</summary>
+    public ViewerPrintClient Print { get; }
 
     /// <summary>File transfer to/from the host (check <see cref="ViewerFileClient.HostSupported"/>).</summary>
     public ViewerFileClient Files { get; }
@@ -43,7 +47,7 @@ public sealed class ViewerSession
         await _channel.SendAsync(PayloadCodec.Settings(settings), ct).ConfigureAwait(false);
 
         try { await PumpAsync(ct).ConfigureAwait(false); }
-        finally { Files.Dispose(); }
+        finally { Files.Dispose(); Print.Dispose(); }
     }
 
     private async Task PumpAsync(CancellationToken ct)
@@ -51,6 +55,7 @@ public sealed class ViewerSession
         await foreach (var msg in _channel.Inbound.ReadAllAsync(ct).ConfigureAwait(false))
         {
             if (FileTransferManager.IsFileMessage(msg.Type)) { await Files.HandleAsync(msg).ConfigureAwait(false); continue; }
+            if (Print.Handle(msg)) continue;
             switch (msg.Type)
             {
                 case MessageType.VideoConfig:

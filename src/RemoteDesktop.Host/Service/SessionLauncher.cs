@@ -50,6 +50,65 @@ internal static class SessionLauncher
         }
     }
 
+    /// <summary>
+    /// Run <c>LiteRemoteHost &lt;args&gt;</c> as the user signed in to the console session (token from
+    /// <c>WTSQueryUserToken</c>, which needs SE_TCB — i.e. this must be the SYSTEM agent), on that user's
+    /// <c>WinSta0\Default</c>, and wait for it. Returns the exit code; null when no user is signed in or
+    /// the launch failed (<paramref name="error"/> says which). The child is killed on timeout.
+    /// </summary>
+    public static int? RunAsConsoleUser(string args, TimeSpan timeout, out string error)
+    {
+        error = "";
+        uint session = WTSGetActiveConsoleSessionId();
+        if (session == 0xFFFFFFFF || !WTSQueryUserToken(session, out IntPtr userToken) || userToken == IntPtr.Zero)
+        {
+            error = "no-user";
+            return null;
+        }
+        IntPtr primary = IntPtr.Zero, env = IntPtr.Zero;
+        try
+        {
+            if (!DuplicateTokenEx(userToken, TOKEN_ALL_ACCESS, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary))
+            {
+                error = "DuplicateTokenEx " + Marshal.GetLastWin32Error();
+                return null;
+            }
+            CreateEnvironmentBlock(out env, primary, false);
+            string exe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule!.FileName;
+            var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = @"WinSta0\Default" };
+            if (!CreateProcessAsUser(primary, null, $"\"{exe}\" {args}", IntPtr.Zero, IntPtr.Zero, false,
+                    CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, env, Path.GetDirectoryName(exe), ref si, out var pi))
+            {
+                error = "CreateProcessAsUser " + Marshal.GetLastWin32Error();
+                return null;
+            }
+            CloseHandle(pi.hThread);
+            try
+            {
+                uint wait = WaitForSingleObject(pi.hProcess, (uint)Math.Clamp(timeout.TotalMilliseconds, 0, uint.MaxValue - 1));
+                if (wait != 0)
+                {
+                    TerminateProcess(pi.hProcess, 1);
+                    error = "timeout";
+                    return null;
+                }
+                return GetExitCodeProcess(pi.hProcess, out uint code) ? (int)code : null;
+            }
+            finally { CloseHandle(pi.hProcess); }
+        }
+        finally
+        {
+            if (env != IntPtr.Zero) DestroyEnvironmentBlock(env);
+            if (primary != IntPtr.Zero) CloseHandle(primary);
+            CloseHandle(userToken);
+        }
+    }
+
+    [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(IntPtr h, uint code);
+
     /// <summary>The physical console session id, or 0xFFFFFFFF when none is attached.</summary>
     public static uint ActiveConsoleSession() => WTSGetActiveConsoleSessionId();
 

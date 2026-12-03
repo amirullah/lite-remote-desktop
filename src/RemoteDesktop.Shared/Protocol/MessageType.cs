@@ -45,6 +45,12 @@ public enum MessageType : byte
     FileDownloadRequest = 58, // viewer -> host: send me this file (viewer-chosen id)
     FileResult = 59,          // receiver -> sender: final verdict after hash verify + rename
 
+    // --- Print (feature flag ProtocolInfo.FeaturePrint; see PrintCodec) ---
+    PrinterListRequest = 60,  // viewer -> host: list printers of the signed-in user
+    PrinterListResponse = 61, // host -> viewer: printers (name, default, color, duplex)
+    PrintRequest = 62,        // viewer -> host: print job options; host answers PrintResult(Ready) then the viewer uploads the file with the same id
+    PrintResult = 63,         // host -> viewer: Ready (send the file) / Final (printed or error)
+
     // --- Keepalive ---
     Ping = 90,
     Pong = 91,

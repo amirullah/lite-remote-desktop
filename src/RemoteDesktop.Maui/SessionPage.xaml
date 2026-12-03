@@ -73,11 +73,13 @@
                         <Button Grid.Column="1" Text="✕" Style="{StaticResource Key}" Clicked="FilesClose_Clicked"/>
                     </Grid>
 
-                    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
                         <Button Text="⬆  Kirim file ke PC" BackgroundColor="#2F7CF6" TextColor="White" CornerRadius="10"
                                 HeightRequest="44" FontSize="14" Clicked="SendFiles_Clicked"/>
                         <Button Grid.Column="1" Text="⬇  Ambil file dari PC" BackgroundColor="#2B3445" TextColor="White"
                                 CornerRadius="10" HeightRequest="44" FontSize="14" Clicked="BrowsePc_Clicked"/>
+                        <Button Grid.Row="1" Grid.ColumnSpan="2" Text="🖨  Cetak di PC" BackgroundColor="#1D4FA8" TextColor="White"
+                                CornerRadius="10" HeightRequest="44" FontSize="14" Clicked="PrintOnPc_Clicked"/>
                     </Grid>
 
                     <!-- host folder browser -->

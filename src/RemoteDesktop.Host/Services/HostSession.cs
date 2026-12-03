@@ -49,6 +49,8 @@ public sealed class HostSession
     private HostPrivacyService? _privacy;
     private FileTransferManager? _files;
     private HostFileService? _fileHost;
+    private Printing.HostPrintService? _print;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, PendingPrint> _printJobs = new();
 
     // send-rate accounting for the adaptive controller + status bar
     private long _bytesThisSecond;
@@ -95,7 +97,8 @@ public sealed class HostSession
             _privacy = new HostPrivacyService();
 
             _fileHost = new HostFileService(_log);
-            _files = new FileTransferManager(m => _channel.SendAsync(m)) { ResolveIncoming = _fileHost.ResolveUpload };
+            _print = new Printing.HostPrintService(_log, _fileHost);
+            _files = new FileTransferManager(m => _channel.SendAsync(m)) { ResolveIncoming = ResolveIncomingFile };
             _files.StatusChanged += OnFileStatus;
 
             await MessageLoopAsync(displays, ct).ConfigureAwait(false);
@@ -125,6 +128,7 @@ public sealed class HostSession
             if (_clipboard != null) { _clipboard.ClipboardChanged -= OnHostClipboardChanged; _clipboard.Dispose(); }
             _privacy?.Dispose();
             if (_files != null) { _files.StatusChanged -= OnFileStatus; _files.Dispose(); }
+            _printJobs.Clear();
         }
     }
 
@@ -133,6 +137,7 @@ public sealed class HostSession
     private void OnFileStatus(TransferStatus s)
     {
         if (!s.IsFinished) return;
+        if (s.Direction == TransferDirection.Incoming && _printJobs.TryRemove(s.Id, out var job)) { OnPrintUploadFinished(job, s); return; }
         if (s.Direction == TransferDirection.Incoming && s.State == TransferState.Completed && s.LocalPath != null)
         {
             _log.LogInformation("File received: {Path}", s.LocalPath);
@@ -183,6 +188,101 @@ public sealed class HostSession
             }
         }
         catch (InvalidDataException) { /* malformed request: ignore */ }
+    }
+
+    // ---------------- printing (messages 60..63) ----------------
+
+    private sealed record PendingPrint(PrintJobRequest Request, string Directory, long CreatedTicks);
+    private const int MaxPendingPrints = 4;
+
+    /// <summary>Uploads whose id belongs to an accepted print job go to the private print folder; everything
+    /// else follows the normal upload policy (Downloads\LiteRemote).</summary>
+    private IncomingDecision ResolveIncomingFile(FileOffer offer)
+    {
+        if (_printJobs.TryGetValue(offer.Id, out var job))
+        {
+            if (offer.Size > PrintProtocol.MaxPrintFileSize) return IncomingDecision.Reject("File terlalu besar untuk dicetak (maks 512 MB).");
+            return IncomingDecision.Accept(job.Directory);
+        }
+        return _fileHost!.ResolveUpload(offer);
+    }
+
+    private void OnPrintUploadFinished(PendingPrint job, TransferStatus s)
+    {
+        var r = job.Request;
+        if (s.State != TransferState.Completed || s.LocalPath is null)
+        {
+            _ = SendPrintResultAsync(new PrintJobResult(r.JobId, PrintStage.Final, false, "Upload gagal: " + s.Message));
+            return;
+        }
+        var print = _print!;
+        _ = Task.Run(async () =>
+        {
+            _log.LogInformation("Printing {File} on {Printer} ×{Copies} (color={Color}, duplex={Duplex}, paper={Paper})",
+                s.Name, r.Printer, r.Copies, r.Color, r.Duplex, r.Paper);
+            var (ok, message) = await print.PrintAsync(new Printing.PrintOptions(s.LocalPath, r.Printer, r.Copies, r.Color, r.Duplex, r.Paper))
+                .ConfigureAwait(false);
+            _log.LogInformation("Print job {Id}: {Ok} {Message}", r.JobId, ok, message);
+            await SendPrintResultAsync(new PrintJobResult(r.JobId, PrintStage.Final, ok, message)).ConfigureAwait(false);
+        });
+    }
+
+    private async Task SendPrintResultAsync(PrintJobResult r)
+    {
+        try { await _channel.SendAsync(PrintCodec.Result(r)).ConfigureAwait(false); } catch { }
+    }
+
+    private async Task HandlePrintMessageAsync(Message msg, CancellationToken ct)
+    {
+        var print = _print;
+        if (print is null) return;
+        try
+        {
+            switch (msg.Type)
+            {
+                case MessageType.PrinterListRequest:
+                {
+                    var req = PrintCodec.ReadListRequest(msg.Span);
+                    _ = Task.Run(async () =>
+                    {
+                        var (ok, error, printers) = await print.ListAsync().ConfigureAwait(false);
+                        await _channel.SendAsync(PrintCodec.ListResponse(new PrinterListResponse(req.RequestId, ok, error, printers)), ct).ConfigureAwait(false);
+                    }, ct);
+                    break;
+                }
+                case MessageType.PrintRequest:
+                {
+                    var req = PrintCodec.ReadRequest(msg.Span);
+                    _ = Task.Run(async () =>
+                    {
+                        string? error = null;
+                        string? dir = null;
+                        // Drop jobs whose upload never came.
+                        foreach (var kv in _printJobs)
+                            if (Environment.TickCount64 - kv.Value.CreatedTicks > 5 * 60_000) _printJobs.TryRemove(kv.Key, out _);
+
+                        if (_printJobs.ContainsKey(req.JobId)) error = "ID cetak sudah dipakai.";
+                        else if (_printJobs.Count >= MaxPendingPrints) error = "Terlalu banyak pekerjaan cetak berjalan.";
+                        else
+                        {
+                            // Strict: the printer must be one this PC enumerates right now.
+                            var (ok, listError, printers) = await print.ListAsync().ConfigureAwait(false);
+                            error = !ok ? listError : PrintProtocol.Validate(req, printers);
+                            if (error is null && (dir = print.PrintDirectory()) is null) error = Printing.HostPrintService.NoUserMessage;
+                        }
+                        if (error is null && !_printJobs.TryAdd(req.JobId, new PendingPrint(req, dir!, Environment.TickCount64)))
+                            error = "ID cetak sudah dipakai.";
+                        if (error != null) _log.LogInformation("Print request {Id} refused: {Error}", req.JobId, error);
+                        await SendPrintResultAsync(error is null
+                            ? new PrintJobResult(req.JobId, PrintStage.Ready, true, "")
+                            : new PrintJobResult(req.JobId, PrintStage.Final, false, error)).ConfigureAwait(false);
+                    }, ct);
+                    break;
+                }
+            }
+        }
+        catch (InvalidDataException) { /* malformed request: ignore */ }
+        await Task.CompletedTask;
     }
 
     // ---------------- authentication ----------------
@@ -258,6 +358,11 @@ public sealed class HostSession
 
         await foreach (var msg in _channel.Inbound.ReadAllAsync(ct).ConfigureAwait(false))
         {
+            if (PrintProtocol.IsPrintMessage(msg.Type))
+            {
+                await HandlePrintMessageAsync(msg, ct).ConfigureAwait(false);
+                continue;
+            }
             if (FileTransferManager.IsFileMessage(msg.Type))
             {
                 await HandleFileMessageAsync(msg, ct).ConfigureAwait(false);

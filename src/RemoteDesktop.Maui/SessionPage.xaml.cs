@@ -171,6 +171,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     private void TearDownSession()
     {
         _generation++;
+        if (_session is { } old) Services.PrintBridge.ClearActive(old.Print);
         _session = null;
         _started = false;
         _gestures.Cancel();
@@ -246,6 +247,8 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
 #endif
         var session = new ViewerSession(_channel, _decoder);
         _session = session;
+        // The phone's print service reuses this live connection instead of opening a second one.
+        Services.PrintBridge.SetActive(session.Print, Title ?? "PC");
         int gen = _generation;
         session.VideoConfigured += (w, h) => Dispatcher.Dispatch(() =>
         {
@@ -482,6 +485,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         _gestures.Cancel();
         _cts.Cancel();
         _generation++;          // cancels any pending auto-reconnect
+        if (_session is { } live) Services.PrintBridge.ClearActive(live.Print);
         RestoreOrientation();
         try { _decoder?.Dispose(); } catch { }
         if (_channel is not null) _ = _channel.DisposeAsync();

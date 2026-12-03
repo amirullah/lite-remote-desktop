@@ -48,6 +48,15 @@ internal static class Program
                 H264Bench.Run();
                 return;
             }
+            // Print helper (run as the signed-in user by the SYSTEM agent, or manually for tests).
+            if (args[i] == "--list-printers")
+            {
+                string? outFile = i + 1 < args.Length ? args[i + 1] : null;
+                if (outFile is null) AttachConsoleForCli();
+                Environment.Exit(Printing.PrintHelperCli.ListPrinters(outFile));
+            }
+            if (args[i] == "--print-job" && i + 1 < args.Length) Environment.Exit(Printing.PrintHelperCli.PrintJob(args[i + 1]));
+            if (args[i] == "--print") { AttachConsoleForCli(); Environment.Exit(Printing.PrintHelperCli.Print(args[(i + 1)..])); }
             // Login-screen support (runs the host as a SYSTEM agent that can reach the secure desktop).
             if (args[i] == "--agent") { Service.AgentHost.RunAgent(); return; }
             if (args[i] == "--daemon") { Service.AgentHost.RunDaemon(); return; }

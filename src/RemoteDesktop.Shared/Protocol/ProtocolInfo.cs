@@ -22,8 +22,11 @@ public static class ProtocolInfo
     /// </summary>
     public const int FeatureFileTransfer = 1;
 
+    /// <summary>Print on the host's printers (messages 60..63, see <c>PrintCodec</c>). Requires <see cref="FeatureFileTransfer"/>.</summary>
+    public const int FeaturePrint = 2;
+
     /// <summary>Every optional feature this build implements.</summary>
-    public const int LocalFeatures = FeatureFileTransfer;
+    public const int LocalFeatures = FeatureFileTransfer | FeaturePrint;
 
     /// <summary>True if a peer advertising <paramref name="peerVersion"/> is compatible with this build.</summary>
     public static bool IsCompatible(int peerVersion) => peerVersion >= MinSupported;

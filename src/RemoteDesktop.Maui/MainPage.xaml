@@ -111,6 +111,17 @@
                    Text="Ketuk kartu untuk menyambung · ✎ ubah · 🗑 hapus."/>
             <Label Margin="4,14,4,0" FontSize="12" TextColor="{AppThemeBinding Light=#5B6B86, Dark=#8FA3C4}"
                    Text="Tips: di sesi, ketuk = klik · tahan = klik kanan · cubit = zoom · geser dua jari = scroll · tombol ⌨ untuk keyboard."/>
+            <!-- Android print service: one-time switch in Settings ▸ Printing -->
+            <Border x:Name="PrintHint" IsVisible="False" StrokeShape="RoundRectangle 14" StrokeThickness="1" Padding="14,10" Margin="0,14,0,0"
+                    Stroke="{AppThemeBinding Light=#D5DFEF, Dark=#22335A}">
+                <VerticalStackLayout Spacing="6">
+                    <Label FontSize="13" FontAttributes="Bold" Text="🖨 Cetak dari aplikasi mana pun ke printer PC"/>
+                    <Label FontSize="12" TextColor="{AppThemeBinding Light=#5B6B86, Dark=#8FA3C4}"
+                           Text="Aktifkan sekali layanan &quot;LiteRemote&quot; di Pengaturan ▸ Pencetakan. Printer PC lalu muncul sebagai &quot;nama printer (LiteRemote)&quot; di menu Cetak. Memakai sesi terakhir yang passwordnya diingat."/>
+                    <Button Text="Aktifkan printer LiteRemote" BackgroundColor="#2F7CF6" TextColor="White" CornerRadius="10"
+                            HeightRequest="40" FontSize="13" Clicked="PrintSettings_Clicked"/>
+                </VerticalStackLayout>
+            </Border>
             <Label x:Name="VersionLabel" Margin="4,10,4,0" FontSize="11" HorizontalOptions="Center"
                    TextColor="{AppThemeBinding Light=#8A99B3, Dark=#5B6B86}">
                 <Label.GestureRecognizers>

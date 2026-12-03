@@ -10,6 +10,19 @@ public partial class MainPage : ContentPage
     public MainPage()
     {
         InitializeComponent();
+#if ANDROID
+        PrintHint.IsVisible = true;
+#endif
+    }
+
+    private async void PrintSettings_Clicked(object? sender, EventArgs e)
+    {
+#if ANDROID
+        try { RemoteDesktop.Maui.Printing.PrintSettings.Open(); }
+        catch (Exception ex) { await DisplayAlert("Printer LiteRemote", ex.Message, "OK"); }
+#else
+        await Task.CompletedTask;
+#endif
     }
 
     // ---- in-app update ----
