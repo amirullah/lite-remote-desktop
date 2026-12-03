@@ -66,8 +66,21 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         KeyInput.HandlerChanged += (_, _) =>
         {
             if (KeyInput.Handler?.PlatformView is Android.Widget.EditText et)
+            {
                 et.InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextVariationVisiblePassword |
                                Android.Text.InputTypes.TextFlagNoSuggestions | Android.Text.InputTypes.TextFlagMultiLine;
+                // Backspace when the keyboard sees nothing to delete (cursor at the start / box empty): many
+                // keyboards then send a raw DEL key event instead of editing the text — forward that too.
+                et.KeyPress += (_, ke) =>
+                {
+                    ke.Handled = false;
+                    if (ke.KeyCode == Android.Views.Keycode.Del && ke.Event?.Action == Android.Views.KeyEventActions.Down)
+                    {
+                        SendVk(KeyMap.Back);
+                        ke.Handled = true;
+                    }
+                };
+            }
         };
 #endif   // Enter arrives as '\n' (Editor) → KeyMap → VK_RETURN
 
@@ -340,6 +353,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     private void Keyboard_Clicked(object? sender, EventArgs e)
     {
         KeysBar.IsVisible = true;
+        KeyInput.CursorPosition = (KeyInput.Text ?? "").Length;
         // Unfocus first so Focus() is a real focus change and the IME is shown again.
         KeyInput.Unfocus();
         KeepKeyboardOpen();
@@ -383,6 +397,9 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         // Back to the sentinel so the box never fills up and Backspace keeps working.
         _resettingInput = true;
         KeyInput.Text = Sentinel;
+        // Cursor AFTER the sentinel: a programmatic Text set can leave it at 0, and then the keyboard's
+        // Backspace has nothing before the cursor to delete — so Backspace silently did nothing.
+        KeyInput.CursorPosition = Sentinel.Length;
         _resettingInput = false;
         _echoUntil = now + 120;
     }
