@@ -88,6 +88,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ILogger _log;
     private HostConfig _config;
     private HostServer? _server;
+    private string? _lastReceivedPath;
+    private long _receivedBalloonUntil;
 
     public TrayContext()
     {
@@ -103,6 +105,19 @@ internal sealed class TrayContext : ApplicationContext
             ContextMenuStrip = BuildMenu(),
         };
         _tray.DoubleClick += (_, _) => ShowStatus();
+
+        // File uploaded by a viewer → balloon; clicking it shows the file in Explorer.
+        Services.HostFileService.FileReceived += (name, path) =>
+        {
+            _lastReceivedPath = path;
+            _receivedBalloonUntil = Environment.TickCount64 + 8000;
+            try { _tray.ShowBalloonTip(5000, "File diterima", name, ToolTipIcon.Info); } catch { }
+        };
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (Environment.TickCount64 > _receivedBalloonUntil || _lastReceivedPath is not { } p) return;
+            try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{p}\""); } catch { }
+        };
 
         // When login-screen support is installed, a SYSTEM daemon already serves on the port (and can
         // reach the login/secure desktop). The interactive tray must NOT also bind it — that is the

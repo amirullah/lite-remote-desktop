@@ -33,6 +33,9 @@ public sealed class RemoteConnection : IAsyncDisposable
 
     public ConnectionState State { get; private set; } = ConnectionState.Idle;
 
+    /// <summary>File transfer for this session (null until authenticated).</summary>
+    public Shared.Files.ViewerFileClient? Files { get; private set; }
+
     // --- events (raised on the message-loop task; marshal to UI as needed) ---
     public event Action<ConnectionState, string>? StateChanged;
     public event Action<VideoConfig>? VideoConfigured;
@@ -163,6 +166,8 @@ public sealed class RemoteConnection : IAsyncDisposable
             return false;
         }
 
+        var ch = _channel;
+        Files = new Shared.Files.ViewerFileClient(m => ch.SendAsync(m), ch.PeerFeatures);
         await _channel.SendAsync(PayloadCodec.Settings(initial), ct).ConfigureAwait(false);
         Diag.Log($"[proto] authenticated; SettingsUpdate sent (codec={initial.PreferredCodec}, fps={initial.FrameRateMode}) — host should start capture");
         SetState(ConnectionState.Connected, "Connected.");
@@ -203,12 +208,13 @@ public sealed class RemoteConnection : IAsyncDisposable
             if (msg.Type == MessageType.AuthRequest)
             {
                 var req = AuthProtocol.ReadRequest(msg.Span);
+                _channel.PeerFeatures = req.Features;
                 var response = credential switch
                 {
                     PasswordCredential p when req.Methods.HasFlag(AuthMethod.Password)
-                        => new AuthResponseData(AuthMethod.Password, p.Password),
+                        => new AuthResponseData(AuthMethod.Password, p.Password) { Features = ProtocolInfo.LocalFeatures },
                     GoogleCredential g when req.Methods.HasFlag(AuthMethod.Google)
-                        => new AuthResponseData(AuthMethod.Google, g.IdToken),
+                        => new AuthResponseData(AuthMethod.Google, g.IdToken) { Features = ProtocolInfo.LocalFeatures },
                     _ => null,
                 };
                 if (response is null)
@@ -240,6 +246,11 @@ public sealed class RemoteConnection : IAsyncDisposable
             await foreach (var msg in _channel!.Inbound.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 if (seen.Add(msg.Type)) Diag.Log($"[proto] first {msg.Type} ({msg.Length} B)");
+                if (Files != null && Shared.Files.FileTransferManager.IsFileMessage(msg.Type))
+                {
+                    await Files.HandleAsync(msg).ConfigureAwait(false);
+                    continue;
+                }
                 switch (msg.Type)
                 {
                     case MessageType.VideoConfig:
@@ -302,6 +313,7 @@ public sealed class RemoteConnection : IAsyncDisposable
     {
         try { _channel?.TrySend(Message.Empty(MessageType.Bye)); } catch { }
         _cts?.Cancel();
+        try { Files?.Dispose(); } catch { }
         if (_channel != null) await _channel.DisposeAsync().ConfigureAwait(false);
         // Let the loop finish its in-flight frame so the caller can then release the decoder safely.
         // Bounded, so a DisposeAsync reached from the loop itself can't deadlock on its own task.

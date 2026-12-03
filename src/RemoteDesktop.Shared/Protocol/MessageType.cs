@@ -33,6 +33,18 @@ public enum MessageType : byte
     DisplayList = 41,       // host -> client: monitors changed
     Stat = 42,              // host -> client: bandwidth / fps / latency telemetry
 
+    // --- File transfer (feature flag ProtocolInfo.FeatureFileTransfer; see FileTransferCodec) ---
+    FileOffer = 50,           // sender -> receiver: id, size, name
+    FileAnswer = 51,          // receiver -> sender: accept / reject (+ reason)
+    FileChunk = 52,           // sender -> receiver: id, offset, bytes (bulk lane, windowed)
+    FileAck = 53,             // receiver -> sender: bytes received so far (opens the window)
+    FileDone = 54,            // sender -> receiver: SHA-256 of the whole file
+    FileCancel = 55,          // either direction: abort / error
+    FileListRequest = 56,     // viewer -> host: list a host directory ("" = start roots)
+    FileListResponse = 57,    // host -> viewer: entries
+    FileDownloadRequest = 58, // viewer -> host: send me this file (viewer-chosen id)
+    FileResult = 59,          // receiver -> sender: final verdict after hash verify + rename
+
     // --- Keepalive ---
     Ping = 90,
     Pong = 91,

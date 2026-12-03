@@ -50,8 +50,69 @@
             <Button x:Name="RotateBtn" Text="⟲" Style="{StaticResource Fab}" Clicked="Rotate_Clicked"/>
             <Button x:Name="KeyboardBtn" Text="⌨" Style="{StaticResource Fab}" Clicked="Keyboard_Clicked"/>
             <Button x:Name="FitBtn" Text="⤢" Style="{StaticResource Fab}" Clicked="Fit_Clicked" IsVisible="False"/>
+            <Button x:Name="FilesBtn" Text="📁" Style="{StaticResource Fab}" Clicked="Files_Clicked"/>
             <Button Text="✕" Style="{StaticResource Fab}" Clicked="Close_Clicked"/>
         </HorizontalStackLayout>
+
+        <!-- File-transfer sheet: send to PC / browse + fetch from PC / progress -->
+        <Grid x:Name="FilesSheet" Grid.Row="0" Grid.RowSpan="2" IsVisible="False" BackgroundColor="#99000000">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="FilesSheetBackdrop_Tapped"/>
+            </Grid.GestureRecognizers>
+            <Border BackgroundColor="#151A24" Stroke="#2B3445" StrokeThickness="1" Padding="14" Margin="10"
+                    VerticalOptions="End" MaximumWidthRequest="640" MaximumHeightRequest="620">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="16"/>
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer/>
+                </Border.GestureRecognizers>
+                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="Transfer file" TextColor="White" FontSize="17" FontAttributes="Bold" VerticalOptions="Center"/>
+                        <Button Grid.Column="1" Text="✕" Style="{StaticResource Key}" Clicked="FilesClose_Clicked"/>
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button Text="⬆  Kirim file ke PC" BackgroundColor="#2F7CF6" TextColor="White" CornerRadius="10"
+                                HeightRequest="44" FontSize="14" Clicked="SendFiles_Clicked"/>
+                        <Button Grid.Column="1" Text="⬇  Ambil file dari PC" BackgroundColor="#2B3445" TextColor="White"
+                                CornerRadius="10" HeightRequest="44" FontSize="14" Clicked="BrowsePc_Clicked"/>
+                    </Grid>
+
+                    <!-- host folder browser -->
+                    <Grid x:Name="BrowsePanel" Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="6" IsVisible="False">
+                        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="4">
+                            <Button Text="⌂" Style="{StaticResource Key}" Clicked="BrowseHome_Clicked"/>
+                            <Button x:Name="BrowseUpBtn" Grid.Column="1" Text="⬆ Naik" Style="{StaticResource Key}" Clicked="BrowseUp_Clicked"/>
+                            <Label x:Name="BrowsePath" Grid.Column="2" TextColor="#9FB0CC" FontSize="12"
+                                   LineBreakMode="HeadTruncation" VerticalOptions="Center" Margin="6,0,0,0"/>
+                        </Grid>
+                        <CollectionView x:Name="BrowseList" Grid.Row="1" SelectionMode="Single" HeightRequest="280"
+                                        SelectionChanged="BrowseList_SelectionChanged">
+                            <CollectionView.EmptyView>
+                                <Label x:Name="BrowseEmpty" Text="Memuat…" TextColor="#9FB0CC" HorizontalOptions="Center" Margin="0,20"/>
+                            </CollectionView.EmptyView>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,*,Auto" Padding="6,9" ColumnSpacing="10">
+                                        <Label Text="{Binding Icon}" FontSize="18" VerticalOptions="Center"/>
+                                        <Label Grid.Column="1" Text="{Binding Name}" TextColor="White" FontSize="14"
+                                               LineBreakMode="MiddleTruncation" VerticalOptions="Center"/>
+                                        <Label Grid.Column="2" Text="{Binding SizeText}" TextColor="#9FB0CC" FontSize="12" VerticalOptions="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </Grid>
+
+                    <!-- transfers in progress / finished -->
+                    <ScrollView Grid.Row="3" MaximumHeightRequest="200">
+                        <VerticalStackLayout x:Name="TransferStack" Spacing="8"/>
+                    </ScrollView>
+                </Grid>
+            </Border>
+        </Grid>
 
         <!-- Hidden text box that summons the soft keyboard; typing is forwarded to the host. An Editor
              (multi-line), not an Entry: Enter then arrives as a '\n' character instead of an IME "Done"

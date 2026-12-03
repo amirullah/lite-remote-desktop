@@ -1,3 +1,4 @@
+using RemoteDesktop.Shared.Files;
 using RemoteDesktop.Shared.Models;
 using RemoteDesktop.Shared.Net;
 using RemoteDesktop.Shared.Protocol;
@@ -27,7 +28,11 @@ public sealed class ViewerSession
     {
         _channel = channel;
         _decoder = decoder;
+        Files = new ViewerFileClient(m => _channel.SendAsync(m), channel.PeerFeatures);
     }
+
+    /// <summary>File transfer to/from the host (check <see cref="ViewerFileClient.HostSupported"/>).</summary>
+    public ViewerFileClient Files { get; }
 
     /// <summary>
     /// Send the initial settings, then process inbound messages until the connection closes or
@@ -37,8 +42,15 @@ public sealed class ViewerSession
     {
         await _channel.SendAsync(PayloadCodec.Settings(settings), ct).ConfigureAwait(false);
 
+        try { await PumpAsync(ct).ConfigureAwait(false); }
+        finally { Files.Dispose(); }
+    }
+
+    private async Task PumpAsync(CancellationToken ct)
+    {
         await foreach (var msg in _channel.Inbound.ReadAllAsync(ct).ConfigureAwait(false))
         {
+            if (FileTransferManager.IsFileMessage(msg.Type)) { await Files.HandleAsync(msg).ConfigureAwait(false); continue; }
             switch (msg.Type)
             {
                 case MessageType.VideoConfig:

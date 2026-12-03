@@ -33,8 +33,12 @@ public sealed class MessageChannel : IAsyncDisposable
     private readonly Stream _stream;
     private readonly Channel<Message> _control;
     private readonly Channel<Message> _video;
+    private readonly Channel<Message> _bulk;
     private readonly Channel<Message> _inbound;
     private readonly CancellationTokenSource _cts = new();
+
+    /// <summary>Optional-feature bits the peer advertised during auth (<see cref="ProtocolInfo.LocalFeatures"/>).</summary>
+    public int PeerFeatures { get; set; }
     private readonly Task _readLoop;
     private readonly Task _writeLoop;
     private volatile int _maxInboundPayload = Framing.MaxPayloadSize;
@@ -60,6 +64,9 @@ public sealed class MessageChannel : IAsyncDisposable
             FullMode = BoundedChannelFullMode.Wait, // backpressure the encoder, never drop a delta
             SingleReader = true,
         });
+        // File chunks: unbounded here, but the sender's ack window (FileTransferProtocol.WindowBytes)
+        // caps how much can ever sit in this lane.
+        _bulk = Channel.CreateUnbounded<Message>(new UnboundedChannelOptions { SingleReader = true });
         _inbound = Channel.CreateBounded<Message>(new BoundedChannelOptions(inboundCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -78,6 +85,7 @@ public sealed class MessageChannel : IAsyncDisposable
     {
         if (IsUnsendable(message)) return ValueTask.CompletedTask; // drop rather than desync the peer
         if (message.Type == MessageType.VideoFrame) return SendVideoAsync(message, ct);
+        if (message.Type is MessageType.FileChunk or MessageType.FileDone) { _bulk.Writer.TryWrite(message); return ValueTask.CompletedTask; }
         _control.Writer.TryWrite(message);
         return ValueTask.CompletedTask;
     }
@@ -104,6 +112,7 @@ public sealed class MessageChannel : IAsyncDisposable
     public bool TrySend(Message message)
     {
         if (IsUnsendable(message)) return false; // oversized -> caller learns the send didn't happen
+        if (message.Type is MessageType.FileChunk or MessageType.FileDone) return _bulk.Writer.TryWrite(message);
         if (message.Type != MessageType.VideoFrame)
         {
             return _control.Writer.TryWrite(message);
@@ -127,7 +136,7 @@ public sealed class MessageChannel : IAsyncDisposable
     private async Task WriteLoopAsync()
     {
         var header = new byte[Framing.HeaderSize];
-        Task<bool>? ctrlWait = null, videoWait = null;
+        Task<bool>? ctrlWait = null, videoWait = null, bulkWait = null;
         try
         {
             while (!_cts.IsCancellationRequested)
@@ -136,7 +145,8 @@ public sealed class MessageChannel : IAsyncDisposable
                 // WaitToReadAsync registrations on the channels.
                 ctrlWait ??= _control.Reader.WaitToReadAsync(_cts.Token).AsTask();
                 videoWait ??= _video.Reader.WaitToReadAsync(_cts.Token).AsTask();
-                await Task.WhenAny(ctrlWait, videoWait).ConfigureAwait(false);
+                bulkWait ??= _bulk.Reader.WaitToReadAsync(_cts.Token).AsTask();
+                await Task.WhenAny(ctrlWait, videoWait, bulkWait).ConfigureAwait(false);
 
                 // Always flush all pending control first (never starve input/keyframe behind video).
                 if (ctrlWait.IsCompleted)
@@ -152,6 +162,16 @@ public sealed class MessageChannel : IAsyncDisposable
                     videoWait = null;
                     if (_video.Reader.TryRead(out var video))
                         await WriteOneAsync(header, video, recycle: true).ConfigureAwait(false);
+                }
+
+                // Lowest priority: at most one file chunk per pass, so input/keepalive waits behind at
+                // most one chunk and video keeps interleaving at its own pace.
+                if (bulkWait.IsCompleted)
+                {
+                    bulkWait = null;
+                    if (_control.Reader.TryPeek(out _)) continue; // control arrived meanwhile — it goes first
+                    if (_bulk.Reader.TryRead(out var bulk))
+                        await WriteOneAsync(header, bulk, recycle: false).ConfigureAwait(false);
                 }
             }
         }
@@ -216,6 +236,7 @@ public sealed class MessageChannel : IAsyncDisposable
     {
         _control.Writer.TryComplete();
         _video.Writer.TryComplete();
+        _bulk.Writer.TryComplete();
     }
 
     public async ValueTask DisposeAsync()
@@ -223,6 +244,7 @@ public sealed class MessageChannel : IAsyncDisposable
         _cts.Cancel();
         _control.Writer.TryComplete();
         _video.Writer.TryComplete();
+        _bulk.Writer.TryComplete();
         try { await Task.WhenAll(_readLoop, _writeLoop).ConfigureAwait(false); } catch { }
         _cts.Dispose();
         await _stream.DisposeAsync().ConfigureAwait(false);

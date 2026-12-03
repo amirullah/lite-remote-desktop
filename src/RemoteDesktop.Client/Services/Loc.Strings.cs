@@ -1,4 +1,4 @@
-// Auto-generated string tables (ID/EN). Edit translations here.
+﻿// Auto-generated string tables (ID/EN). Edit translations here.
 using System.Collections.Generic;
 
 namespace RemoteDesktop.Client.Services;
@@ -7,6 +7,32 @@ public static partial class Loc
 {
     private static readonly Dictionary<string, string> Id = new()
     {
+        ["Session.Files"] = "📁 File",
+        ["Session.FilesTip"] = "Kirim file ke PC host atau ambil file darinya (bisa juga seret-lepas file ke jendela ini).",
+        ["Session.Files.Send"] = "Kirim file ke PC…",
+        ["Session.Files.Browse"] = "Ambil file dari PC…",
+        ["Session.Files.NotConnected"] = "Belum terhubung ke host.",
+        ["Session.Files.Unsupported"] = "Host ini belum mendukung transfer file — perbarui LiteRemote Host di PC tersebut.",
+        ["Session.Files.Waiting"] = "Menunggu penerima…",
+        ["Session.Files.Done"] = "Selesai",
+        ["Session.Files.SavedTo"] = "Tersimpan: {0}",
+        ["Session.Files.Cancel"] = "Batal",
+        ["Session.Files.Close"] = "Tutup",
+        ["Session.Files.Show"] = "Tampilkan",
+        ["Files.Title"] = "File di PC host",
+        ["Files.Home"] = "⌂ Awal",
+        ["Files.Up"] = "⬆ Naik",
+        ["Files.Refresh"] = "⟳ Muat ulang",
+        ["Files.StartLabel"] = "Lokasi awal",
+        ["Files.ColName"] = "Nama",
+        ["Files.ColSize"] = "Ukuran",
+        ["Files.ColModified"] = "Diubah",
+        ["Files.Download"] = "⬇ Unduh ke PC ini",
+        ["Files.Loading"] = "Memuat…",
+        ["Files.Empty"] = "(folder kosong)",
+        ["Files.Error"] = "Gagal: {0}",
+        ["Files.SaveTo"] = "File yang diunduh disimpan ke: {0}",
+        ["Files.Started"] = "{0} file sedang diunduh ke {1} — lihat kemajuan di jendela sesi.",
         ["Settings.ThemeTip"] = "Tema tampilan",
         ["Settings.Theme.System"] = "Ikut sistem",
         ["Settings.Theme.Light"] = "Terang",
@@ -246,6 +272,32 @@ public static partial class Loc
 
     private static readonly Dictionary<string, string> En = new()
     {
+        ["Session.Files"] = "📁 Files",
+        ["Session.FilesTip"] = "Send files to the host PC or fetch files from it (you can also drag & drop files onto this window).",
+        ["Session.Files.Send"] = "Send files to PC…",
+        ["Session.Files.Browse"] = "Get files from PC…",
+        ["Session.Files.NotConnected"] = "Not connected to the host.",
+        ["Session.Files.Unsupported"] = "This host doesn't support file transfer yet — update LiteRemote Host on that PC.",
+        ["Session.Files.Waiting"] = "Waiting for receiver…",
+        ["Session.Files.Done"] = "Done",
+        ["Session.Files.SavedTo"] = "Saved: {0}",
+        ["Session.Files.Cancel"] = "Cancel",
+        ["Session.Files.Close"] = "Close",
+        ["Session.Files.Show"] = "Show",
+        ["Files.Title"] = "Files on host PC",
+        ["Files.Home"] = "⌂ Start",
+        ["Files.Up"] = "⬆ Up",
+        ["Files.Refresh"] = "⟳ Refresh",
+        ["Files.StartLabel"] = "Start locations",
+        ["Files.ColName"] = "Name",
+        ["Files.ColSize"] = "Size",
+        ["Files.ColModified"] = "Modified",
+        ["Files.Download"] = "⬇ Download to this PC",
+        ["Files.Loading"] = "Loading…",
+        ["Files.Empty"] = "(empty folder)",
+        ["Files.Error"] = "Failed: {0}",
+        ["Files.SaveTo"] = "Downloads are saved to: {0}",
+        ["Files.Started"] = "Downloading {0} file(s) to {1} — see progress in the session window.",
         ["Settings.ThemeTip"] = "Appearance theme",
         ["Settings.Theme.System"] = "Follow system",
         ["Settings.Theme.Light"] = "Light",

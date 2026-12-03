@@ -116,8 +116,9 @@ public static class ViewerConnection
             {
                 if (msg.Type == MessageType.AuthRequest)
                 {
+                    try { channel.PeerFeatures = AuthProtocol.ReadRequest(msg.Span).Features; } catch { }
                     await channel.SendAsync(
-                        AuthProtocol.Response(new AuthResponseData(AuthMethod.Password, password)),
+                        AuthProtocol.Response(new AuthResponseData(AuthMethod.Password, password) { Features = ProtocolInfo.LocalFeatures }),
                         timeout.Token).ConfigureAwait(false);
                 }
                 else if (msg.Type == MessageType.AuthResult)

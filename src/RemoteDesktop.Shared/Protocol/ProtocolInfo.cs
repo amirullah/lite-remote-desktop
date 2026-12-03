@@ -15,6 +15,16 @@ public static class ProtocolInfo
     /// <summary>The oldest peer version this build still accepts. Bump only on a breaking change.</summary>
     public const int MinSupported = 1;
 
+    /// <summary>
+    /// Optional-feature bits advertised in the auth handshake (<c>AuthRequestData.Features</c> from the
+    /// host, <c>AuthResponseData.Features</c> from the viewer). An absent field reads as 0, so an older
+    /// peer simply doesn't get the feature offered — no version bump / break needed.
+    /// </summary>
+    public const int FeatureFileTransfer = 1;
+
+    /// <summary>Every optional feature this build implements.</summary>
+    public const int LocalFeatures = FeatureFileTransfer;
+
     /// <summary>True if a peer advertising <paramref name="peerVersion"/> is compatible with this build.</summary>
     public static bool IsCompatible(int peerVersion) => peerVersion >= MinSupported;
 }

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using RemoteDesktop.Host.Capture;
 using RemoteDesktop.Host.Input;
+using RemoteDesktop.Shared.Files;
 using RemoteDesktop.Shared.Models;
 using RemoteDesktop.Shared.Net;
 using RemoteDesktop.Shared.Protocol;
@@ -46,6 +47,8 @@ public sealed class HostSession
     private AdaptiveController? _adaptive;
     private ClipboardService? _clipboard;
     private HostPrivacyService? _privacy;
+    private FileTransferManager? _files;
+    private HostFileService? _fileHost;
 
     // send-rate accounting for the adaptive controller + status bar
     private long _bytesThisSecond;
@@ -91,6 +94,10 @@ public sealed class HostSession
             _clipboard.ClipboardChanged += OnHostClipboardChanged;
             _privacy = new HostPrivacyService();
 
+            _fileHost = new HostFileService(_log);
+            _files = new FileTransferManager(m => _channel.SendAsync(m)) { ResolveIncoming = _fileHost.ResolveUpload };
+            _files.StatusChanged += OnFileStatus;
+
             await MessageLoopAsync(displays, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
@@ -117,7 +124,65 @@ public sealed class HostSession
             }
             if (_clipboard != null) { _clipboard.ClipboardChanged -= OnHostClipboardChanged; _clipboard.Dispose(); }
             _privacy?.Dispose();
+            if (_files != null) { _files.StatusChanged -= OnFileStatus; _files.Dispose(); }
         }
+    }
+
+    // ---------------- file transfer ----------------
+
+    private void OnFileStatus(TransferStatus s)
+    {
+        if (!s.IsFinished) return;
+        if (s.Direction == TransferDirection.Incoming && s.State == TransferState.Completed && s.LocalPath != null)
+        {
+            _log.LogInformation("File received: {Path}", s.LocalPath);
+            HostFileService.RaiseReceived(s.Name, s.LocalPath);
+        }
+        else if (s.State != TransferState.Completed)
+        {
+            _log.LogInformation("File transfer {Id} ({Dir}) {State}: {Msg}", s.Id, s.Direction, s.State, s.Message);
+        }
+    }
+
+    private async Task HandleFileMessageAsync(Message msg, CancellationToken ct)
+    {
+        var files = _files;
+        var host = _fileHost;
+        if (files is null || host is null) return;
+        try
+        {
+            switch (msg.Type)
+            {
+                case MessageType.FileListRequest:
+                {
+                    var req = FileTransferCodec.ReadListRequest(msg.Span);
+                    // Directory enumeration can be slow (network-backed OneDrive, big folders) — keep it off the loop.
+                    _ = Task.Run(async () =>
+                    {
+                        var resp = host.List(req);
+                        await _channel.SendAsync(FileTransferCodec.ListResponse(resp), ct).ConfigureAwait(false);
+                    }, ct);
+                    break;
+                }
+                case MessageType.FileDownloadRequest:
+                {
+                    var req = FileTransferCodec.ReadDownloadRequest(msg.Span);
+                    var stream = host.OpenForDownload(req.Path, out var error);
+                    if (stream is null)
+                    {
+                        await _channel.SendAsync(FileTransferCodec.Cancel(new FileCancel(req.Id, error)), ct).ConfigureAwait(false);
+                        break;
+                    }
+                    _log.LogInformation("Viewer downloads {Path}", req.Path);
+                    _ = Task.Run(() => files.SendAsync(req.Id, Path.GetFileName(req.Path), stream, stream.Length, ct), ct);
+                    break;
+                }
+                default:
+                    await files.HandleAsync(msg).ConfigureAwait(false);
+                    break;
+            }
+        }
+        catch (InvalidDataException) { /* malformed request: ignore */ }
     }
 
     // ---------------- authentication ----------------
@@ -135,7 +200,7 @@ public sealed class HostSession
         }
 
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        await _channel.SendAsync(AuthProtocol.Request(new AuthRequestData(methods, nonce)), ct).ConfigureAwait(false);
+        await _channel.SendAsync(AuthProtocol.Request(new AuthRequestData(methods, nonce) { Features = ProtocolInfo.LocalFeatures }), ct).ConfigureAwait(false);
 
         // Give the client a bounded window to respond.
         using var authCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -193,6 +258,11 @@ public sealed class HostSession
 
         await foreach (var msg in _channel.Inbound.ReadAllAsync(ct).ConfigureAwait(false))
         {
+            if (FileTransferManager.IsFileMessage(msg.Type))
+            {
+                await HandleFileMessageAsync(msg, ct).ConfigureAwait(false);
+                continue;
+            }
             switch (msg.Type)
             {
                 case MessageType.SettingsUpdate:
