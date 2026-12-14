@@ -24,6 +24,9 @@ public sealed class ViewerSession
     /// <summary>Raised for each telemetry update (fps / bandwidth / latency).</summary>
     public event Action<SessionStat>? StatReceived;
 
+    /// <summary>Raised when the host announces its monitors (at connect and when they change).</summary>
+    public event Action<IReadOnlyList<DisplayInfo>>? DisplaysReceived;
+
     public ViewerSession(MessageChannel channel, IVideoDecoder decoder)
     {
         _channel = channel;
@@ -74,10 +77,18 @@ public sealed class ViewerSession
                     StatReceived?.Invoke(PayloadCodec.ReadStat(msg.Span));
                     break;
 
-                // DisplayList / ClipboardUpdate / Pong are not needed for M-A2 video bring-up.
+                case MessageType.DisplayList:
+                    DisplaysReceived?.Invoke(PayloadCodec.ReadDisplayList(msg.Span));
+                    break;
+
+                // ClipboardUpdate / Pong are not needed on mobile.
             }
         }
     }
+
+    /// <summary>Change session settings mid-session (e.g. switch to another host monitor).</summary>
+    public ValueTask UpdateSettingsAsync(SessionSettings settings, CancellationToken ct = default)
+        => _channel.SendAsync(PayloadCodec.Settings(settings), ct);
 
     /// <summary>Ask the host to resend a full keyframe (e.g. after a decoder reset or packet loss).</summary>
     public ValueTask RequestKeyFrameAsync(CancellationToken ct = default)

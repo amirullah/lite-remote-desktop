@@ -47,6 +47,7 @@
         <!-- Floating actions (top-right) -->
         <HorizontalStackLayout Grid.Row="0" Spacing="8" Margin="0,10,10,0"
                                HorizontalOptions="End" VerticalOptions="Start">
+            <Button x:Name="MonitorBtn" Text="🖥" Style="{StaticResource Fab}" Clicked="Monitor_Clicked" IsVisible="False"/>
             <Button x:Name="RotateBtn" Text="⟲" Style="{StaticResource Fab}" Clicked="Rotate_Clicked"/>
             <Button x:Name="KeyboardBtn" Text="⌨" Style="{StaticResource Fab}" Clicked="Keyboard_Clicked"/>
             <Button x:Name="FitBtn" Text="⤢" Style="{StaticResource Fab}" Clicked="Fit_Clicked" IsVisible="False"/>

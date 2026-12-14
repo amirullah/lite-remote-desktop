@@ -27,7 +27,8 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     private bool _resettingInput;
     private bool _ctrl, _alt, _shift;   // sticky modifiers for the NEXT key
 
-    private readonly SessionSettings _settings;
+    private SessionSettings _settings;
+    private IReadOnlyList<RemoteDesktop.Shared.Models.DisplayInfo> _displays = Array.Empty<RemoteDesktop.Shared.Models.DisplayInfo>();
     private ushort _lastMoveX = ushort.MaxValue, _lastMoveY = ushort.MaxValue;
 
     // Optional campus-VPN step run before every (re)connect, and cleanup when the page closes.
@@ -195,6 +196,21 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
 
     /// <summary>Lock the session to the other orientation (landscape ↔ portrait) without needing the
     /// phone's system auto-rotate; restored when leaving the session.</summary>
+    private async void Monitor_Clicked(object? sender, EventArgs e)
+    {
+        var list = _displays;
+        if (list.Count < 2 || _session is null) return;
+        var names = list.Select((d, i) =>
+            $"{(i == _settings.DisplayIndex ? "● " : "")}Layar {i + 1} – {d.Width}×{d.Height}{(d.IsPrimary ? " (utama)" : "")}").ToArray();
+        var pick = await DisplayActionSheet("Pilih layar PC", "Batal", null, names);
+        int idx = Array.IndexOf(names, pick);
+        if (idx < 0 || idx == _settings.DisplayIndex || _session is not { } s) return;
+        _settings = _settings with { DisplayIndex = idx };
+        ShowStatus($"Pindah ke layar {idx + 1}…");
+        try { await s.UpdateSettingsAsync(_settings); }
+        catch (Exception ex) { ShowStatus("Gagal pindah layar: " + ex.Message); }
+    }
+
     private void Rotate_Clicked(object? sender, EventArgs e)
     {
 #if ANDROID
@@ -250,6 +266,13 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         // The phone's print service reuses this live connection instead of opening a second one.
         Services.PrintBridge.SetActive(session.Print, Title ?? "PC");
         int gen = _generation;
+        session.DisplaysReceived += list => Dispatcher.Dispatch(() =>
+        {
+            if (gen != _generation) return;
+            _displays = list;
+            MonitorBtn.IsVisible = list.Count > 1;
+            if (_settings.DisplayIndex >= list.Count) _settings = _settings with { DisplayIndex = 0 };
+        });
         session.VideoConfigured += (w, h) => Dispatcher.Dispatch(() =>
         {
             if (gen != _generation) return;
