@@ -27,13 +27,13 @@ public static class ViewerConnection
     private static string PinPath => Path.Combine(FileSystem.AppDataDirectory, "pins.json");
 
     public static async Task<ConnectOutcome> ConnectAsync(
-        string host, int port, string password, CancellationToken ct = default)
+        string host, int port, string password, CancellationToken ct = default, bool aux = false)
     {
         var tcp = new TcpClient();
         try
         {
             await tcp.ConnectAsync(host, port, ct).ConfigureAwait(false);
-            var outcome = await AuthenticateOverStreamAsync(tcp.GetStream(), host, $"{host}:{port}", password, ct)
+            var outcome = await AuthenticateOverStreamAsync(tcp.GetStream(), host, $"{host}:{port}", password, ct, aux)
                 .ConfigureAwait(false);
             if (!outcome.Ok) tcp.Dispose(); // don't leave the socket open until GC on a failed attempt
             return outcome;
@@ -46,7 +46,7 @@ public static class ViewerConnection
     }
 
     public static async Task<ConnectOutcome> ConnectViaRelayAsync(
-        string relayHost, int relayPort, string id, string password, CancellationToken ct = default)
+        string relayHost, int relayPort, string id, string password, CancellationToken ct = default, bool aux = false)
     {
         var tcp = new TcpClient();
         try
@@ -64,7 +64,7 @@ public static class ViewerConnection
                 return new ConnectOutcome(null, false, reply?.Error ?? "Relay did not answer.", null);
             }
 
-            var outcome = await AuthenticateOverStreamAsync(stream, id, $"id:{id}", password, ct).ConfigureAwait(false);
+            var outcome = await AuthenticateOverStreamAsync(stream, id, $"id:{id}", password, ct, aux).ConfigureAwait(false);
             if (!outcome.Ok) tcp.Dispose();
             return outcome;
         }
@@ -76,7 +76,7 @@ public static class ViewerConnection
     }
 
     private static async Task<ConnectOutcome> AuthenticateOverStreamAsync(
-        Stream inner, string targetHost, string endpoint, string password, CancellationToken ct)
+        Stream inner, string targetHost, string endpoint, string password, CancellationToken ct, bool aux = false)
     {
         var pins = new PinStore(PinPath);
         MessageChannel? channel = null;
@@ -118,7 +118,7 @@ public static class ViewerConnection
                 {
                     try { channel.PeerFeatures = AuthProtocol.ReadRequest(msg.Span).Features; } catch { }
                     await channel.SendAsync(
-                        AuthProtocol.Response(new AuthResponseData(AuthMethod.Password, password) { Features = ProtocolInfo.LocalFeatures }),
+                        AuthProtocol.Response(new AuthResponseData(AuthMethod.Password, password) { Features = ProtocolInfo.LocalFeatures | (aux ? ProtocolInfo.FeatureAuxOnly : 0) }),
                         timeout.Token).ConfigureAwait(false);
                 }
                 else if (msg.Type == MessageType.AuthResult)

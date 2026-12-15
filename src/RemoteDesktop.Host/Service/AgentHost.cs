@@ -17,12 +17,28 @@ namespace RemoteDesktop.Host.Service;
 /// </summary>
 internal static class AgentHost
 {
+    /// <summary>Allow services (this SYSTEM agent) to raise Ctrl+Alt+Del via SendSAS. Policy value
+    /// SoftwareSASGeneration: 1 = services, 3 = services + ease-of-access apps. Leaves 1/3 untouched.</summary>
+    private static void EnableSoftwareSas()
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", writable: true);
+            if (k.GetValue("SoftwareSASGeneration") is int v && (v & 1) != 0) return;
+            k.SetValue("SoftwareSASGeneration", 1, Microsoft.Win32.RegistryValueKind.DWord);
+            AgentDiag.Log("SoftwareSASGeneration=1 (Ctrl+Alt+Del dari remote diizinkan)");
+        }
+        catch (Exception ex) { AgentDiag.Log("SoftwareSASGeneration gagal: " + ex.Message); }
+    }
+
     public static void RunAgent()
     {
         DesktopFollow.Enabled = true;
         AgentDiag.Enabled = true;
         AgentDiag.Log($"=== agent start, user={Environment.UserName}, session={Process.GetCurrentProcess().SessionId} ===");
         AppPaths.EnsureRoot();
+        EnableSoftwareSas();
         using var lf = LoggerFactory.Create(b => b.AddSimpleConsole().SetMinimumLevel(LogLevel.Information));
         var log = lf.CreateLogger("Agent");
         log.LogInformation("Agent starting as {User} in session {Session}",

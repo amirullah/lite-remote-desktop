@@ -26,6 +26,10 @@ public static class ProtocolInfo
     public const int FeaturePrint = 2;
 
     /// <summary>Every optional feature this build implements.</summary>
+    /// <summary>Viewer-only flag: this connection is a background helper (print/files) — the host must
+    /// not evict the active controller for it, and it gets no screen/input.</summary>
+    public const int FeatureAuxOnly = 4;
+
     public const int LocalFeatures = FeatureFileTransfer | FeaturePrint;
 
     /// <summary>True if a peer advertising <paramref name="peerVersion"/> is compatible with this build.</summary>

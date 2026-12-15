@@ -58,7 +58,7 @@ public static class PrintBridge
             {
                 ct.ThrowIfCancellationRequested();
                 var pw = await SessionStore.GetPasswordAsync(s.Id).ConfigureAwait(false) ?? "";
-                var buildError = SessionStore.TryBuildConnect(s, pw, out var connect, out var title);
+                var buildError = SessionStore.TryBuildConnect(s, pw, out var connect, out var title, aux: true);
                 if (buildError is not null || connect is null)
                 {
                     lastError = buildError ?? "";

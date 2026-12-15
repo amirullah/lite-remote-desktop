@@ -85,9 +85,35 @@ public sealed class InputInjector
         {
             if (e.Down) _heldKeys.Add(id);
             else _heldKeys.Remove(id);
+            // Ctrl+Alt+Del can't be injected with SendInput — Windows reserves it (Secure Attention
+            // Sequence). Detect the chord and raise it through SendSAS instead.
+            if (e.Down && IsDelete(e) && HeldMatch(IsCtrl) && HeldMatch(IsAlt))
+            {
+                RaiseSas();
+                return;
+            }
         }
         SendKey(e.ScanCode, e.VirtualKey, e.Extended, e.Down);
     }
+
+    private static bool IsDelete(in KeyEventData e) => e.ScanCode == 0 ? e.VirtualKey == 0x2E : e.ScanCode == 0x53;
+    private static bool IsCtrl((ushort Scan, ushort Vk, bool Ext) k) => k.Scan == 0 ? k.Vk is 0x11 or 0xA2 or 0xA3 : k.Scan == 0x1D;
+    private static bool IsAlt((ushort Scan, ushort Vk, bool Ext) k) => k.Scan == 0 ? k.Vk is 0x12 or 0xA4 or 0xA5 : k.Scan == 0x38;
+    private bool HeldMatch(Func<(ushort, ushort, bool), bool> f) => _heldKeys.Any(k => f(k));
+
+    /// <summary>Ctrl+Alt+Del via sas.dll. Works from the SYSTEM agent (login support) when the
+    /// SoftwareSASGeneration policy allows services; from a normal user host it is refused by Windows.</summary>
+    private static void RaiseSas()
+    {
+        try
+        {
+            SendSAS(false);
+            Service.AgentDiag.Log("SendSAS(Ctrl+Alt+Del) dipanggil");
+        }
+        catch (Exception ex) { Service.AgentDiag.Log("SendSAS gagal: " + ex.Message); }
+    }
+
+    [DllImport("sas.dll")] private static extern void SendSAS([MarshalAs(UnmanagedType.Bool)] bool asUser);
 
     private static void SendKey(ushort scanCode, ushort virtualKey, bool extended, bool down)
     {

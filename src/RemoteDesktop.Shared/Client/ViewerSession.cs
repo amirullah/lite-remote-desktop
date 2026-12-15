@@ -27,6 +27,9 @@ public sealed class ViewerSession
     /// <summary>Raised when the host announces its monitors (at connect and when they change).</summary>
     public event Action<IReadOnlyList<DisplayInfo>>? DisplaysReceived;
 
+    /// <summary>Raised when the host's clipboard changes (text only is useful on mobile).</summary>
+    public event Action<ClipboardData>? ClipboardReceived;
+
     public ViewerSession(MessageChannel channel, IVideoDecoder decoder)
     {
         _channel = channel;
@@ -81,10 +84,16 @@ public sealed class ViewerSession
                     DisplaysReceived?.Invoke(PayloadCodec.ReadDisplayList(msg.Span));
                     break;
 
-                // ClipboardUpdate / Pong are not needed on mobile.
+                case MessageType.ClipboardUpdate:
+                    ClipboardReceived?.Invoke(ClipboardCodec.Decode(msg.Span));
+                    break;
             }
         }
     }
+
+    /// <summary>Put text on the host's clipboard.</summary>
+    public ValueTask SendClipboardTextAsync(string text, CancellationToken ct = default)
+        => _channel.SendAsync(ClipboardCodec.Encode(ClipboardData.FromText(text)), ct);
 
     /// <summary>Change session settings mid-session (e.g. switch to another host monitor).</summary>
     public ValueTask UpdateSettingsAsync(SessionSettings settings, CancellationToken ct = default)

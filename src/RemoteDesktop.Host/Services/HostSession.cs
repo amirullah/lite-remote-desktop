@@ -329,6 +329,7 @@ public sealed class HostSession
                 _ => false,
             };
 
+            IsAux = ok && (resp.Features & ProtocolInfo.FeatureAuxOnly) != 0;
             if (_onAuthResult != null) await _onAuthResult(ok, ct).ConfigureAwait(false);
 
             var token = ok ?Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : "";
@@ -339,6 +340,9 @@ public sealed class HostSession
         }
         return false;
     }
+
+    /// <summary>Background helper connection (print/files only): never evicts the controller, no screen/input.</summary>
+    public bool IsAux { get; private set; }
 
     private async Task<bool> VerifyGoogleAsync(string idToken, CancellationToken ct)
     {
@@ -368,6 +372,7 @@ public sealed class HostSession
                 await HandleFileMessageAsync(msg, ct).ConfigureAwait(false);
                 continue;
             }
+            if (IsAux && msg.Type != MessageType.Ping) continue;   // helper link: no capture, no input
             switch (msg.Type)
             {
                 case MessageType.SettingsUpdate:

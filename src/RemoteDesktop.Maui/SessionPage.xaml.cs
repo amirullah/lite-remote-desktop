@@ -273,6 +273,16 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
             MonitorBtn.IsVisible = list.Count > 1;
             if (_settings.DisplayIndex >= list.Count) _settings = _settings with { DisplayIndex = 0 };
         });
+        session.ClipboardReceived += clip =>
+        {
+            if (clip.Format != Shared.Protocol.ClipboardFormat.Text) return;
+            var text = System.Text.Encoding.UTF8.GetString(clip.Bytes);
+            Dispatcher.Dispatch(async () =>
+            {
+                if (gen != _generation) return;
+                try { await Clipboard.Default.SetTextAsync(text); _lastClip = text; } catch { }
+            });
+        };
         session.VideoConfigured += (w, h) => Dispatcher.Dispatch(() =>
         {
             if (gen != _generation) return;
@@ -434,6 +444,42 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     {
         if (!KeyMap.TryMap(c, out var vk, out var shift)) return;   // not typeable on a US layout (e.g. emoji)
         SendVk(vk, shift);
+    }
+
+    private string? _lastClip;
+
+    /// <summary>Phone clipboard → PC clipboard, then Ctrl+V so it lands where the cursor is.</summary>
+    private async void PasteToPc_Clicked(object? sender, EventArgs e)
+    {
+        var s = _session;
+        if (s is null) return;
+        string? text = null;
+        try { text = await Clipboard.Default.GetTextAsync(); } catch { }
+        if (string.IsNullOrEmpty(text)) { ShowStatus("Clipboard HP kosong"); HideStatusSoon(); return; }
+        _lastClip = text;
+        await s.SendClipboardTextAsync(text);
+        await Task.Delay(150);   // let the host set its clipboard before pasting
+        SendChord(KeyMap.Ctrl, 0x56);
+        KeepKeyboardOpen();
+    }
+
+    private void Cad_Clicked(object? sender, EventArgs e) { SendChord(KeyMap.Ctrl, KeyMap.Alt, KeyMap.Delete); KeepKeyboardOpen(); }
+    private void AltTab_Clicked(object? sender, EventArgs e) { SendChord(KeyMap.Alt, KeyMap.Tab); KeepKeyboardOpen(); }
+
+    /// <summary>Press modifiers in order, tap the last key, release in reverse.</summary>
+    private void SendChord(params ushort[] keys)
+    {
+        var s = _session;
+        if (s is null) return;
+        foreach (var k in keys) _ = s.SendKeyAsync(k, true, KeyMap.IsExtended(k));
+        for (int i = keys.Length - 1; i >= 0; i--) _ = s.SendKeyAsync(keys[i], false, KeyMap.IsExtended(keys[i]));
+        ClearModifiers();
+    }
+
+    private void HideStatusSoon()
+    {
+        int gen = _generation;
+        Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(2), () => { if (gen == _generation && _session is not null) StatusLabel.IsVisible = false; });
     }
 
     private void Key_Clicked(object? sender, EventArgs e)

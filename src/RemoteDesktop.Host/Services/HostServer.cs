@@ -200,6 +200,8 @@ public sealed class HostServer : IAsyncDisposable
                 if (ok)
                 {
                     ResetFailures(throttleKey);
+                    // A background print/file helper shares the seat instead of taking it.
+                    if (session!.IsAux) return;
                     // Evict the existing controller only once the newcomer has proven who it is —
                     // otherwise any unauthenticated peer could knock the active user off. Single-seat.
                     var previous = Interlocked.Exchange(ref _currentCts, sessionCts);

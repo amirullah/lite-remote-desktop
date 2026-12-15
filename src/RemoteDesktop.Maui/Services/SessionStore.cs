@@ -201,7 +201,7 @@ public static class SessionStore
 
     /// <summary>Validates a session and builds the connect delegate. Returns an Indonesian error, or null when OK.</summary>
     public static string? TryBuildConnect(SavedSession s, string password,
-        out Func<CancellationToken, Task<ConnectOutcome>>? connect, out string title)
+        out Func<CancellationToken, Task<ConnectOutcome>>? connect, out string title, bool aux = false)
     {
         connect = null; title = "";
         if (s.IsIdMode)
@@ -211,7 +211,7 @@ public static class SessionStore
             var (relayHost, relayPort) = SplitHostPort(s.Relay, RelayProtocol.DefaultPort);
             if (relayHost.Length == 0) return "Isi alamat server relay.";
             if (password.Length == 0) return "Isi password akses host.";
-            connect = ct => ViewerConnection.ConnectViaRelayAsync(relayHost, relayPort, id, password, ct);
+            connect = ct => ViewerConnection.ConnectViaRelayAsync(relayHost, relayPort, id, password, ct, aux);
             title = RelayProtocol.FormatId(id);
         }
         else
@@ -220,7 +220,7 @@ public static class SessionStore
             if (host.Length == 0) return "Isi alamat host.";
             if (password.Length == 0) return "Isi password akses host.";
             var port = s.Port is >= 1 and <= 65535 ? s.Port : 7443;
-            connect = ct => ViewerConnection.ConnectAsync(host, port, password, ct);
+            connect = ct => ViewerConnection.ConnectAsync(host, port, password, ct, aux);
             title = $"{host}:{port}";
         }
         if (!string.IsNullOrWhiteSpace(s.Name)) title = s.Name.Trim();

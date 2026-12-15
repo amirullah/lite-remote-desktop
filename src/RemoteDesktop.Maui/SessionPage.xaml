@@ -129,6 +129,9 @@
                     BackgroundColor="#151A24" Padding="4,6">
             <HorizontalStackLayout>
                 <Button Text="⌄" Style="{StaticResource Key}" Clicked="HideKeys_Clicked" BackgroundColor="#3A2B33"/>
+                <Button Text="📋 Tempel" Style="{StaticResource Key}" Clicked="PasteToPc_Clicked"/>
+                <Button Text="Ctrl+Alt+Del" Style="{StaticResource Key}" Clicked="Cad_Clicked"/>
+                <Button Text="Alt+Tab" Style="{StaticResource Key}" Clicked="AltTab_Clicked"/>
                 <Button x:Name="CtrlBtn" Text="Ctrl" Style="{StaticResource Key}" Clicked="Mod_Clicked" CommandParameter="ctrl"/>
                 <Button x:Name="AltBtn" Text="Alt" Style="{StaticResource Key}" Clicked="Mod_Clicked" CommandParameter="alt"/>
                 <Button x:Name="ShiftBtn" Text="Shift" Style="{StaticResource Key}" Clicked="Mod_Clicked" CommandParameter="shift"/>
