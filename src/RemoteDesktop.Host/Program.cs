@@ -272,6 +272,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Atur password akses…", null, (_, _) => SetPassword());
         menu.Items.Add("Atur akses ID (relay)…", null, (_, _) => ConfigureRelay());
         menu.Items.Add("Atur login Google…", null, (_, _) => ConfigureGoogle());
+        menu.Items.Add("Verifikasi dua langkah (2FA)…", null, (_, _) => ConfigureTwoFactor());
         menu.Items.Add(new ToolStripSeparator());
         var autostart = new ToolStripMenuItem("Jalankan otomatis saat Windows mulai", null, (_, _) => ToggleAutostart());
         menu.Items.Add(autostart);
@@ -475,6 +476,28 @@ internal sealed class TrayContext : ApplicationContext
         _config.Save();
         _tray.ShowBalloonTip(2000, "LiteRemote Host", "Access password updated.", ToolTipIcon.Info);
         _ = SyncLoginConfigAsync();
+    }
+
+    /// <summary>Turn the authenticator-code second factor on (QR enrolment) or off.</summary>
+    private void ConfigureTwoFactor()
+    {
+        if (_config.HasTotp)
+        {
+            if (MessageBox.Show("Verifikasi dua langkah sedang AKTIF: setiap koneksi butuh password + kode 6 digit dari aplikasi authenticator.\n\nMatikan?",
+                    "LiteRemote Host — 2FA", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _config.TotpSecret = null;
+            _config.Save();
+            _ = SyncLoginConfigAsync();
+            _tray.ShowBalloonTip(2500, "LiteRemote Host", "Verifikasi dua langkah dimatikan.", ToolTipIcon.Info);
+            return;
+        }
+        var secret = TwoFactorDialog.Enroll(Environment.MachineName);
+        if (secret is null) return;
+        _config.TotpSecret = secret;
+        _config.Save();
+        _ = SyncLoginConfigAsync();
+        _tray.ShowBalloonTip(4000, "LiteRemote Host",
+            "Verifikasi dua langkah aktif. Saat menghubungkan, HP/viewer akan meminta kode 6 digit.", ToolTipIcon.Info);
     }
 
     private void ConfigureGoogle()

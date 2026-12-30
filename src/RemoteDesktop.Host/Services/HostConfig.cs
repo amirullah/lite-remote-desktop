@@ -16,6 +16,12 @@ public sealed class HostConfig
     /// <summary>Argon2id hash of the access password (never the plaintext). Set via the tray UI.</summary>
     public string? PasswordHash { get; set; }
 
+    /// <summary>Base32 TOTP secret for two-step verification (authenticator app). Null = 2FA off.</summary>
+    public string? TotpSecret { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasTotp => !string.IsNullOrEmpty(TotpSecret);
+
     /// <summary>Google OAuth client id this host validates id_tokens against.</summary>
     public string? GoogleClientId { get; set; }
 

@@ -30,6 +30,10 @@ public static class ProtocolInfo
     /// not evict the active controller for it, and it gets no screen/input.</summary>
     public const int FeatureAuxOnly = 4;
 
+    /// <summary>Host-only flag in AuthRequest: this host requires a 6-digit authenticator code
+    /// (<c>AuthResponseData.Otp</c>) in addition to the password / Google login.</summary>
+    public const int FeatureOtpRequired = 8;
+
     public const int LocalFeatures = FeatureFileTransfer | FeaturePrint;
 
     /// <summary>True if a peer advertising <paramref name="peerVersion"/> is compatible with this build.</summary>

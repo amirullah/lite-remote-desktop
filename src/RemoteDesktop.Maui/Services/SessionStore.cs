@@ -211,7 +211,7 @@ public static class SessionStore
             var (relayHost, relayPort) = SplitHostPort(s.Relay, RelayProtocol.DefaultPort);
             if (relayHost.Length == 0) return "Isi alamat server relay.";
             if (password.Length == 0) return "Isi password akses host.";
-            connect = ct => ViewerConnection.ConnectViaRelayAsync(relayHost, relayPort, id, password, ct, aux);
+            connect = ct => ViewerConnection.ConnectViaRelayAsync(relayHost, relayPort, id, password, ct, aux, aux ? null : OtpPrompt.AskAsync);
             title = RelayProtocol.FormatId(id);
         }
         else
@@ -220,7 +220,7 @@ public static class SessionStore
             if (host.Length == 0) return "Isi alamat host.";
             if (password.Length == 0) return "Isi password akses host.";
             var port = s.Port is >= 1 and <= 65535 ? s.Port : 7443;
-            connect = ct => ViewerConnection.ConnectAsync(host, port, password, ct, aux);
+            connect = ct => ViewerConnection.ConnectAsync(host, port, password, ct, aux, aux ? null : OtpPrompt.AskAsync);
             title = $"{host}:{port}";
         }
         if (!string.IsNullOrWhiteSpace(s.Name)) title = s.Name.Trim();

@@ -301,11 +301,12 @@ public sealed class HostSession
         }
 
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        await _channel.SendAsync(AuthProtocol.Request(new AuthRequestData(methods, nonce) { Features = ProtocolInfo.LocalFeatures }), ct).ConfigureAwait(false);
+        await _channel.SendAsync(AuthProtocol.Request(new AuthRequestData(methods, nonce) { Features = ProtocolInfo.LocalFeatures | (_config.HasTotp ? ProtocolInfo.FeatureOtpRequired : 0) }), ct).ConfigureAwait(false);
 
         // Give the client a bounded window to respond.
         using var authCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        authCts.CancelAfter(TimeSpan.FromSeconds(30));
+        // With 2FA the user has to open an authenticator app and type a code: allow 2 minutes.
+        authCts.CancelAfter(TimeSpan.FromSeconds(_config.HasTotp ? 120 : 30));
 
         await foreach (var msg in _channel.Inbound.ReadAllAsync(authCts.Token).ConfigureAwait(false))
         {
@@ -324,6 +325,7 @@ public sealed class HostSession
             }
 
             AuthDescription = resp.Method == AuthMethod.Google ? "login Google" : "password";
+            bool otpOk = true;
             bool ok = resp.Method switch
             {
                 AuthMethod.Password => _config.HasPassword && PasswordHasher.Verify(resp.Secret, _config.PasswordHash!),
@@ -331,12 +333,20 @@ public sealed class HostSession
                 _ => false,
             };
 
+            // Second factor: checked only after the first one passed, so a wrong password and a wrong
+            // code look the same to the peer (no hint which one was wrong).
+            if (ok && _config.HasTotp)
+            {
+                lock (OtpLock) otpOk = Totp.Verify(_config.TotpSecret!, resp.Otp, DateTimeOffset.UtcNow, ref _lastOtpStep);
+                if (!otpOk) AuthDescription += " + kode 2FA";
+                ok = otpOk;
+            }
             IsAux = ok && (resp.Features & ProtocolInfo.FeatureAuxOnly) != 0;
             if (_onAuthResult != null) await _onAuthResult(ok, ct).ConfigureAwait(false);
 
             var token = ok ?Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : "";
             await _channel.SendAsync(
-                AuthProtocol.Result(new AuthResultData(ok, ok ? "ok" : "Invalid credentials", token)), ct)
+                AuthProtocol.Result(new AuthResultData(ok, ok ? "ok" : (_config.HasTotp ? "Password atau kode verifikasi salah" : "Invalid credentials"), token)), ct)
                 .ConfigureAwait(false);
             return ok;
         }
@@ -345,6 +355,10 @@ public sealed class HostSession
 
     /// <summary>Background helper connection (print/files only): never evicts the controller, no screen/input.</summary>
     public bool IsAux { get; private set; }
+
+    // One accepted authenticator code can't be replayed by a second connection (process-wide).
+    private static readonly object OtpLock = new();
+    private static long _lastOtpStep;
 
     /// <summary>How the peer tried to sign in ("password" / "login Google <email>"), for the connection log.</summary>
     public string AuthDescription { get; private set; } = "password";

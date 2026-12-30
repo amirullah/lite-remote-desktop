@@ -31,6 +31,9 @@ public sealed record AuthRequestData(AuthMethod Methods, string Nonce)
 /// <summary>Client -> host: the chosen method and its proof (password text or Google id_token).</summary>
 public sealed record AuthResponseData(AuthMethod Method, string Secret)
 {
+    /// <summary>6-digit authenticator code, when the host asked for one (FeatureOtpRequired). Else empty.</summary>
+    public string Otp { get; init; } = "";
+
     /// <summary>Client's wire-protocol version. Absent from a pre-versioning peer -> defaults to v1. (AUD-010)</summary>
     public int ProtocolVersion { get; init; } = ProtocolInfo.Current;
 

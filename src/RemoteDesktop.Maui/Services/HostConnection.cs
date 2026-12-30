@@ -27,13 +27,13 @@ public static class ViewerConnection
     private static string PinPath => Path.Combine(FileSystem.AppDataDirectory, "pins.json");
 
     public static async Task<ConnectOutcome> ConnectAsync(
-        string host, int port, string password, CancellationToken ct = default, bool aux = false)
+        string host, int port, string password, CancellationToken ct = default, bool aux = false, Func<Task<string?>>? otp = null)
     {
         var tcp = new TcpClient();
         try
         {
             await tcp.ConnectAsync(host, port, ct).ConfigureAwait(false);
-            var outcome = await AuthenticateOverStreamAsync(tcp.GetStream(), host, $"{host}:{port}", password, ct, aux)
+            var outcome = await AuthenticateOverStreamAsync(tcp.GetStream(), host, $"{host}:{port}", password, ct, aux, otp)
                 .ConfigureAwait(false);
             if (!outcome.Ok) tcp.Dispose(); // don't leave the socket open until GC on a failed attempt
             return outcome;
@@ -46,7 +46,7 @@ public static class ViewerConnection
     }
 
     public static async Task<ConnectOutcome> ConnectViaRelayAsync(
-        string relayHost, int relayPort, string id, string password, CancellationToken ct = default, bool aux = false)
+        string relayHost, int relayPort, string id, string password, CancellationToken ct = default, bool aux = false, Func<Task<string?>>? otp = null)
     {
         var tcp = new TcpClient();
         try
@@ -64,7 +64,7 @@ public static class ViewerConnection
                 return new ConnectOutcome(null, false, reply?.Error ?? "Relay did not answer.", null);
             }
 
-            var outcome = await AuthenticateOverStreamAsync(stream, id, $"id:{id}", password, ct, aux).ConfigureAwait(false);
+            var outcome = await AuthenticateOverStreamAsync(stream, id, $"id:{id}", password, ct, aux, otp).ConfigureAwait(false);
             if (!outcome.Ok) tcp.Dispose();
             return outcome;
         }
@@ -76,7 +76,7 @@ public static class ViewerConnection
     }
 
     private static async Task<ConnectOutcome> AuthenticateOverStreamAsync(
-        Stream inner, string targetHost, string endpoint, string password, CancellationToken ct, bool aux = false)
+        Stream inner, string targetHost, string endpoint, string password, CancellationToken ct, bool aux = false, Func<Task<string?>>? otp = null)
     {
         var pins = new PinStore(PinPath);
         MessageChannel? channel = null;
@@ -117,8 +117,28 @@ public static class ViewerConnection
                 if (msg.Type == MessageType.AuthRequest)
                 {
                     try { channel.PeerFeatures = AuthProtocol.ReadRequest(msg.Span).Features; } catch { }
+                    string code = "";
+                    if ((channel.PeerFeatures & ProtocolInfo.FeatureOtpRequired) != 0)
+                    {
+                        // Two-step verification on the PC: ask the user for the authenticator code now
+                        // (give them time to open the authenticator app — the host waits up to 2 min).
+                        timeout.CancelAfter(TimeSpan.FromSeconds(110));
+                        string? entered = otp is null ? null : await otp().ConfigureAwait(false);
+                        if (string.IsNullOrWhiteSpace(entered))
+                        {
+                            await channel.DisposeAsync().ConfigureAwait(false);
+                            return new ConnectOutcome(null, false, otp is null
+                                ? "PC ini memakai verifikasi dua langkah — buka sesi dari aplikasi untuk memasukkan kode."
+                                : "Kode verifikasi tidak diisi.", null);
+                        }
+                        code = entered.Trim();
+                    }
                     await channel.SendAsync(
-                        AuthProtocol.Response(new AuthResponseData(AuthMethod.Password, password) { Features = ProtocolInfo.LocalFeatures | (aux ? ProtocolInfo.FeatureAuxOnly : 0) }),
+                        AuthProtocol.Response(new AuthResponseData(AuthMethod.Password, password)
+                        {
+                            Features = ProtocolInfo.LocalFeatures | (aux ? ProtocolInfo.FeatureAuxOnly : 0),
+                            Otp = code,
+                        }),
                         timeout.Token).ConfigureAwait(false);
                 }
                 else if (msg.Type == MessageType.AuthResult)

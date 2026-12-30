@@ -228,6 +228,8 @@ public partial class SessionWindow : Window, ISessionWindow
                 changed ? MessageBoxImage.Warning : MessageBoxImage.Question) == MessageBoxResult.Yes;
         });
 
+        conn.RequestOtp = () => Dispatcher.Invoke(() => OtpDialog.Ask(this));
+
         conn.StateChanged += (state, msg) => Dispatcher.Invoke(() =>
         {
             if (state == ConnectionState.Failed &&

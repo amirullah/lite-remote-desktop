@@ -52,6 +52,10 @@ public sealed class RemoteConnection : IAsyncDisposable
     /// a previously-pinned certificate changed.</summary>
     public Func<string, string, bool, bool>? ConfirmFingerprint;
 
+    /// <summary>Called (off the UI thread) when the host requires a two-step verification code; return
+    /// the 6-digit code, or null to cancel.</summary>
+    public Func<string?>? RequestOtp;
+
     public RemoteConnection(PinStore pins) => _pins = pins;
 
     /// <param name="bindAddress">
@@ -221,6 +225,16 @@ public sealed class RemoteConnection : IAsyncDisposable
                 {
                     SetState(ConnectionState.Failed, "Host does not accept the chosen login method.");
                     return false;
+                }
+                if ((req.Features & ProtocolInfo.FeatureOtpRequired) != 0)
+                {
+                    string? code = RequestOtp?.Invoke();
+                    if (string.IsNullOrWhiteSpace(code))
+                    {
+                        SetState(ConnectionState.Failed, "Kode verifikasi dua langkah tidak diisi.");
+                        return false;
+                    }
+                    response = response with { Otp = code.Trim() };
                 }
                 await _channel.SendAsync(AuthProtocol.Response(response), ct).ConfigureAwait(false);
             }
