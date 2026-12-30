@@ -39,6 +39,15 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         Func<Action<string>, CancellationToken, Task>? prepare = null, Action? onClosed = null)
     {
         InitializeComponent();
+        // Any menu action closes the menu again so the PC screen stays uncovered.
+        foreach (var child in ActionsPanel.Children)
+            if (child is Button b) b.Clicked += (_, _) => SetMenuOpen(false);
+        SizeChanged += (_, _) =>
+        {
+            if (Height <= 0) return;
+            double limit = Math.Max(0, Height / 2 - 40);
+            ActionsDock.TranslationY = Math.Clamp(Preferences.Default.Get("dock-y-ratio", 0.0) * Height, -limit, limit);
+        };
         _connect = connect;
         _prepare = prepare;
         _onClosed = onClosed;
@@ -209,6 +218,33 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         ShowStatus($"Pindah ke layar {idx + 1}…");
         try { await s.UpdateSettingsAsync(_settings); }
         catch (Exception ex) { ShowStatus("Gagal pindah layar: " + ex.Message); }
+    }
+
+    // ---- floating menu handle ----
+    private double _dockStartY;
+
+    private void MenuHandle_Clicked(object? sender, EventArgs e) => SetMenuOpen(!ActionsPanel.IsVisible);
+
+    private void SetMenuOpen(bool open)
+    {
+        ActionsPanel.IsVisible = open;
+        MenuHandleText.Text = open ? "✕" : "☰";
+        MenuHandle.Opacity = open ? 1 : 0.75;
+    }
+
+    private void MenuHandle_Pan(object? sender, PanUpdatedEventArgs e)
+    {
+        switch (e.StatusType)
+        {
+            case GestureStatus.Started: _dockStartY = ActionsDock.TranslationY; break;
+            case GestureStatus.Running:
+                double limit = Math.Max(0, Height / 2 - 40);
+                ActionsDock.TranslationY = Math.Clamp(_dockStartY + e.TotalY, -limit, limit);
+                break;
+            case GestureStatus.Completed:
+                Preferences.Default.Set("dock-y-ratio", Height > 0 ? ActionsDock.TranslationY / Height : 0);
+                break;
+        }
     }
 
     private void Rotate_Clicked(object? sender, EventArgs e)

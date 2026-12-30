@@ -44,16 +44,30 @@
                 HeightRequest="44" Padding="20,0" Margin="0,90,0,0"
                 HorizontalOptions="Center" VerticalOptions="Center" Clicked="Reconnect_Clicked"/>
 
-        <!-- Floating actions (top-right) -->
-        <HorizontalStackLayout Grid.Row="0" Spacing="8" Margin="0,10,10,0"
-                               HorizontalOptions="End" VerticalOptions="Start">
-            <Button x:Name="MonitorBtn" Text="🖥" Style="{StaticResource Fab}" Clicked="Monitor_Clicked" IsVisible="False"/>
-            <Button x:Name="RotateBtn" Text="⟲" Style="{StaticResource Fab}" Clicked="Rotate_Clicked"/>
-            <Button x:Name="KeyboardBtn" Text="⌨" Style="{StaticResource Fab}" Clicked="Keyboard_Clicked"/>
-            <Button x:Name="FitBtn" Text="⤢" Style="{StaticResource Fab}" Clicked="Fit_Clicked" IsVisible="False"/>
-            <Button x:Name="FilesBtn" Text="📁" Style="{StaticResource Fab}" Clicked="Files_Clicked"/>
-            <Button Text="✕" Style="{StaticResource Fab}" Clicked="Close_Clicked"/>
-        </HorizontalStackLayout>
+        <!-- Floating actions: one small draggable handle on the right edge (never covers the PC's
+             title-bar buttons); tap ☰ to open the menu, drag it up/down to move it out of the way. -->
+        <VerticalStackLayout x:Name="ActionsDock" Grid.Row="0" Spacing="6" Margin="0,0,6,0"
+                             HorizontalOptions="End" VerticalOptions="Center">
+            <VerticalStackLayout x:Name="ActionsPanel" Spacing="6" IsVisible="False">
+            <Button x:Name="MonitorBtn" Text="🖥  Layar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Monitor_Clicked" IsVisible="False"/>
+            <Button x:Name="RotateBtn" Text="⟲  Putar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Rotate_Clicked"/>
+            <Button x:Name="KeyboardBtn" Text="⌨  Keyboard" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Keyboard_Clicked"/>
+            <Button x:Name="FitBtn" Text="⤢  Pas layar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Fit_Clicked" IsVisible="False"/>
+            <Button x:Name="FilesBtn" Text="📁  File &amp; cetak" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Files_Clicked"/>
+            <Button Text="⏻  Putuskan" Style="{StaticResource Fab}" HorizontalOptions="End" BackgroundColor="#CC8B2A2A" Clicked="Close_Clicked"/>
+            </VerticalStackLayout>
+            <!-- Border (not Button) so the drag gesture isn't swallowed by the native button. -->
+            <Border x:Name="MenuHandle" HorizontalOptions="End" WidthRequest="44" HeightRequest="44"
+                    BackgroundColor="#B3202634" StrokeThickness="0" Opacity="0.75"
+                    StrokeShape="RoundRectangle 22">
+                <Label x:Name="MenuHandleText" Text="☰" TextColor="White" FontSize="18"
+                       HorizontalOptions="Center" VerticalOptions="Center"/>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="MenuHandle_Clicked"/>
+                    <PanGestureRecognizer PanUpdated="MenuHandle_Pan"/>
+                </Border.GestureRecognizers>
+            </Border>
+        </VerticalStackLayout>
 
         <!-- File-transfer sheet: send to PC / browse + fetch from PC / progress -->
         <Grid x:Name="FilesSheet" Grid.Row="0" Grid.RowSpan="2" IsVisible="False" BackgroundColor="#99000000">
