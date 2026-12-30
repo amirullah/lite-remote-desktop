@@ -56,6 +56,8 @@ public sealed class RemoteConnection : IAsyncDisposable
     /// the 6-digit code, or null to cancel.</summary>
     public Func<string?>? RequestOtp;
 
+    private AudioPlayer? _audio;
+
     public RemoteConnection(PinStore pins) => _pins = pins;
 
     /// <param name="bindAddress">
@@ -175,6 +177,12 @@ public sealed class RemoteConnection : IAsyncDisposable
         await _channel.SendAsync(PayloadCodec.Settings(initial), ct).ConfigureAwait(false);
         Diag.Log($"[proto] authenticated; SettingsUpdate sent (codec={initial.PreferredCodec}, fps={initial.FrameRateMode}) — host should start capture");
         SetState(ConnectionState.Connected, "Connected.");
+        // PC sound (standard behaviour: on). Played locally with NAudio; host streams only on request.
+        if ((ch.PeerFeatures & ProtocolInfo.FeatureAudio) != 0)
+        {
+            try { _audio = new AudioPlayer(); await ch.SendAsync(new Message(MessageType.AudioControl, new byte[] { 1 }), ct).ConfigureAwait(false); }
+            catch (Exception ex) { Diag.Log("[audio] unavailable: " + ex.Message); _audio?.Dispose(); _audio = null; }
+        }
         _loopTask = Task.Run(() => MessageLoopAsync(_cts!.Token));
         return true;
     }
@@ -290,6 +298,9 @@ public sealed class RemoteConnection : IAsyncDisposable
                         break;
                     case MessageType.Pong:
                         break;
+                    case MessageType.AudioFrame:
+                        _audio?.Submit(msg.Span);
+                        break;
                 }
             }
         }
@@ -328,6 +339,8 @@ public sealed class RemoteConnection : IAsyncDisposable
         try { _channel?.TrySend(Message.Empty(MessageType.Bye)); } catch { }
         _cts?.Cancel();
         try { Files?.Dispose(); } catch { }
+        try { _audio?.Dispose(); } catch { }
+        _audio = null;
         if (_channel != null) await _channel.DisposeAsync().ConfigureAwait(false);
         // Let the loop finish its in-flight frame so the caller can then release the decoder safely.
         // Bounded, so a DisposeAsync reached from the loop itself can't deadlock on its own task.

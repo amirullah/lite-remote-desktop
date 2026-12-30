@@ -51,6 +51,10 @@ public enum MessageType : byte
     PrintRequest = 62,        // viewer -> host: print job options; host answers PrintResult(Ready) then the viewer uploads the file with the same id
     PrintResult = 63,         // host -> viewer: Ready (send the file) / Final (printed or error)
 
+    // --- Audio (feature flag ProtocolInfo.FeatureAudio) ---
+    AudioControl = 70,        // viewer -> host: 1 byte, 1 = stream PC sound, 0 = stop
+    AudioFrame = 71,          // host -> viewer: one 20 ms Opus packet (48 kHz stereo)
+
     // --- Keepalive ---
     Ping = 90,
     Pong = 91,

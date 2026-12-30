@@ -127,6 +127,7 @@ public sealed class HostSession
             }
             if (_clipboard != null) { _clipboard.ClipboardChanged -= OnHostClipboardChanged; _clipboard.Dispose(); }
             _privacy?.Dispose();
+            _audio?.Dispose();
             if (_files != null) { _files.StatusChanged -= OnFileStatus; _files.Dispose(); }
             _printJobs.Clear();
         }
@@ -356,6 +357,8 @@ public sealed class HostSession
     /// <summary>Background helper connection (print/files only): never evicts the controller, no screen/input.</summary>
     public bool IsAux { get; private set; }
 
+    private HostAudioStreamer? _audio;
+
     // One accepted authenticator code can't be replayed by a second connection (process-wide).
     private static readonly object OtpLock = new();
     private static long _lastOtpStep;
@@ -415,6 +418,15 @@ public sealed class HostSession
                             _inputThread.Start();
                         }
                     }
+                    break;
+
+                case MessageType.AudioControl:
+                    if (msg.Length >= 1 && msg.Span[0] != 0)
+                    {
+                        _audio ??= new HostAudioStreamer(m => _channel.TrySend(m), _log);
+                        _audio.Start();
+                    }
+                    else _audio?.Stop();
                     break;
 
                 case MessageType.KeyFrameRequest:

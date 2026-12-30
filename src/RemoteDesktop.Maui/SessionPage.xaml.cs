@@ -185,6 +185,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         if (_session is { } old) Services.PrintBridge.ClearActive(old.Print);
         _session = null;
         _started = false;
+        StopSound();
         _gestures.Cancel();
         try { _decoder?.Dispose(); } catch { }
         _decoder = null;
@@ -219,6 +220,39 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         ShowStatus($"Pindah ke layar {idx + 1}…");
         try { await s.UpdateSettingsAsync(_settings); }
         catch (Exception ex) { ShowStatus("Gagal pindah layar: " + ex.Message); }
+    }
+
+    // ---- PC sound ----
+#if ANDROID
+    private AndroidAudioPlayer? _audio;
+#endif
+    private bool SoundOn => Preferences.Default.Get("sound", true);
+
+    private void Sound_Clicked(object? sender, EventArgs e)
+    {
+        Preferences.Default.Set("sound", !SoundOn);
+        ApplySound();
+    }
+
+    /// <summary>Start/stop the player and tell the host; called on connect and on toggle.</summary>
+    private void ApplySound()
+    {
+        var s = _session;
+        bool on = SoundOn && s is { HostSupportsAudio: true };
+        SoundBtn.Text = SoundOn ? "🔊  Suara PC: aktif" : "🔇  Suara PC: mati";
+        SoundBtn.IsVisible = s is null || s.HostSupportsAudio;
+#if ANDROID
+        if (on && _audio is null) _audio = new AndroidAudioPlayer();
+        if (!on && _audio is not null) { _audio.Dispose(); _audio = null; }
+#endif
+        if (s is not null) _ = s.SetAudioAsync(on);
+    }
+
+    private void StopSound()
+    {
+#if ANDROID
+        _audio?.Dispose(); _audio = null;
+#endif
     }
 
     // ---- connection indicator ----
@@ -332,6 +366,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         _session = session;
         // The phone's print service reuses this live connection instead of opening a second one.
         Services.PrintBridge.SetActive(session.Print, Title ?? "PC");
+        ApplySound();
         int gen = _generation;
         session.DisplaysReceived += list => Dispatcher.Dispatch(() =>
         {
@@ -357,6 +392,9 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
             });
         };
         session.StatReceived += st => Dispatcher.Dispatch(() => { if (gen == _generation) { _lastStat = st; UpdateNetInfo(); } });
+#if ANDROID
+        session.AudioReceived += packet => _audio?.Submit(packet.Span);
+#endif
         session.LatencyMeasured += ms => Dispatcher.Dispatch(() => { if (gen == _generation) { _rttMs = ms; UpdateNetInfo(); } });
         session.VideoConfigured += (w, h) => Dispatcher.Dispatch(() =>
         {
@@ -664,6 +702,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         _generation++;          // cancels any pending auto-reconnect
         if (_session is { } live) Services.PrintBridge.ClearActive(live.Print);
         RestoreOrientation();
+        StopSound();
         try { _decoder?.Dispose(); } catch { }
         if (_channel is not null) _ = _channel.DisposeAsync();
         try { _onClosed?.Invoke(); } catch { }

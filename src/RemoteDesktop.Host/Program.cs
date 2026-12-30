@@ -38,6 +38,7 @@ internal static class Program
                 CaptureBench.Run();
                 return;
             }
+            if (args[i] == "--audio-probe") { AttachConsoleForCli(); Environment.Exit(Services.AudioProbe.Run()); }
             if (args[i] == "--h264-probe")
             {
                 H264Probe.Run();

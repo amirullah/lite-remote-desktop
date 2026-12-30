@@ -34,7 +34,10 @@ public static class ProtocolInfo
     /// (<c>AuthResponseData.Otp</c>) in addition to the password / Google login.</summary>
     public const int FeatureOtpRequired = 8;
 
-    public const int LocalFeatures = FeatureFileTransfer | FeaturePrint;
+    /// <summary>PC sound streaming (AudioControl / AudioFrame, Opus 48 kHz stereo).</summary>
+    public const int FeatureAudio = 16;
+
+    public const int LocalFeatures = FeatureFileTransfer | FeaturePrint | FeatureAudio;
 
     /// <summary>True if a peer advertising <paramref name="peerVersion"/> is compatible with this build.</summary>
     public static bool IsCompatible(int peerVersion) => peerVersion >= MinSupported;

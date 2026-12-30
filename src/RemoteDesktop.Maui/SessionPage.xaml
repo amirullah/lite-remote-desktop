@@ -57,6 +57,7 @@
             <Label x:Name="NetInfo" Text="Koneksi: mengukur…" TextColor="White" FontSize="12"
                    BackgroundColor="#B3202634" Padding="10,6" HorizontalOptions="End"/>
             <Button x:Name="MonitorBtn" Text="🖥  Layar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Monitor_Clicked" IsVisible="False"/>
+            <Button x:Name="SoundBtn" Text="🔊  Suara PC: aktif" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Sound_Clicked"/>
             <Button x:Name="TrackpadBtn" Text="🖱  Mode trackpad: mati" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Trackpad_Clicked"/>
             <Button x:Name="RotateBtn" Text="⟲  Putar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Rotate_Clicked"/>
             <Button x:Name="KeyboardBtn" Text="⌨  Keyboard" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Keyboard_Clicked"/>

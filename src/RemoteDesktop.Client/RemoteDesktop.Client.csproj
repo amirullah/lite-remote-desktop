@@ -20,6 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <ProjectReference Include="..\RemoteDesktop.Shared\RemoteDesktop.Shared.csproj" />
     <!-- H.264 decode (Media Foundation). The decoder source is shared with the host, which uses the
          same class in its round-trip self-test; linking keeps a single source of truth. -->

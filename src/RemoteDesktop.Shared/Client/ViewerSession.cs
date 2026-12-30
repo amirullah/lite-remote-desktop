@@ -31,6 +31,16 @@ public sealed class ViewerSession
     public event Action<int>? LatencyMeasured;
     private long _pingSentAt;   // Environment.TickCount64 of the outstanding ping, 0 = none
 
+    /// <summary>One 20 ms Opus packet of PC sound (buffer valid only during the call).</summary>
+    public event Action<ReadOnlyMemory<byte>>? AudioReceived;
+
+    /// <summary>Host can stream its sound.</summary>
+    public bool HostSupportsAudio => (_channel.PeerFeatures & ProtocolInfo.FeatureAudio) != 0;
+
+    /// <summary>Ask the host to start/stop streaming its sound.</summary>
+    public ValueTask SetAudioAsync(bool on, CancellationToken ct = default)
+        => HostSupportsAudio ? _channel.SendAsync(new Message(MessageType.AudioControl, new[] { (byte)(on ? 1 : 0) }), ct) : ValueTask.CompletedTask;
+
     /// <summary>Raised when the host's clipboard changes (text only is useful on mobile).</summary>
     public event Action<ClipboardData>? ClipboardReceived;
 
@@ -100,6 +110,10 @@ public sealed class ViewerSession
 
                 case MessageType.Stat:
                     StatReceived?.Invoke(PayloadCodec.ReadStat(msg.Span));
+                    break;
+
+                case MessageType.AudioFrame:
+                    AudioReceived?.Invoke(new ReadOnlyMemory<byte>(msg.Payload, 0, msg.Length));
                     break;
 
                 case MessageType.Pong:
