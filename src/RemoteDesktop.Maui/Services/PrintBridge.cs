@@ -48,6 +48,7 @@ public static class PrintBridge
             _idle?.Cancel();
             if (_bg is { IsAlive: true } live) { _users++; return (new Lease(live.Print, _bgName), ""); }
             if (_bg is not null) { await _bg.DisposeAsync().ConfigureAwait(false); _bg = null; }
+            _users = 0;   // leases on the dead link are void; their Release is ignored
 
             var candidates = SessionStore.Load().Where(s => s.RememberPassword && !s.HasVpn).ToList();
             if (candidates.Count == 0)

@@ -192,7 +192,7 @@ public sealed class HostSession
 
     // ---------------- printing (messages 60..63) ----------------
 
-    private sealed record PendingPrint(PrintJobRequest Request, string Directory, long CreatedTicks);
+    private sealed record PendingPrint(PrintJobRequest Request, string Directory, long CreatedTicks, bool Uploading = false);
     private const int MaxPendingPrints = 4;
 
     /// <summary>Uploads whose id belongs to an accepted print job go to the private print folder; everything
@@ -202,6 +202,7 @@ public sealed class HostSession
         if (_printJobs.TryGetValue(offer.Id, out var job))
         {
             if (offer.Size > PrintProtocol.MaxPrintFileSize) return IncomingDecision.Reject("File terlalu besar untuk dicetak (maks 512 MB).");
+            _printJobs[offer.Id] = job with { Uploading = true };   // never swept while the upload runs
             return IncomingDecision.Accept(job.Directory);
         }
         return _fileHost!.ResolveUpload(offer);
@@ -259,7 +260,7 @@ public sealed class HostSession
                         string? dir = null;
                         // Drop jobs whose upload never came.
                         foreach (var kv in _printJobs)
-                            if (Environment.TickCount64 - kv.Value.CreatedTicks > 5 * 60_000) _printJobs.TryRemove(kv.Key, out _);
+                            if (!kv.Value.Uploading && Environment.TickCount64 - kv.Value.CreatedTicks > 5 * 60_000) _printJobs.TryRemove(kv.Key, out _);
 
                         if (_printJobs.ContainsKey(req.JobId)) error = "ID cetak sudah dipakai.";
                         else if (_printJobs.Count >= MaxPendingPrints) error = "Terlalu banyak pekerjaan cetak berjalan.";

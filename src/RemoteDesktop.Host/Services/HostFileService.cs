@@ -102,7 +102,40 @@ public sealed class HostFileService
     {
         var u = ResolveUser();
         if (u is null) return IncomingDecision.Reject(NoUserMessage);
-        return IncomingDecision.Accept(Path.Combine(u.Downloads, "LiteRemote"));
+        var dir = Path.Combine(u.Downloads, "LiteRemote");
+        if (!IsSafeWriteDir(dir)) return IncomingDecision.Reject("Folder unduhan tidak aman (tautan/junction atau folder sistem).");
+        return IncomingDecision.Accept(dir);
+    }
+
+    /// <summary>
+    /// The SYSTEM agent writes into folders the signed-in user controls. Refuse any folder whose path
+    /// passes through a junction/symlink, or that lands in a protected system location, so a user can't
+    /// redirect a SYSTEM write/delete into e.g. System32 (privilege escalation).
+    /// </summary>
+    public static bool IsSafeWriteDir(string dir)
+    {
+        try
+        {
+            string full = Path.GetFullPath(dir);
+            foreach (var bad in new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            })
+            {
+                if (bad.Length == 0) continue;
+                var b = bad.TrimEnd('\\') + "\\";
+                if (full.StartsWith(b, StringComparison.OrdinalIgnoreCase) || string.Equals(full.TrimEnd('\\'), bad.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            // Every existing component from the drive root down must be a real directory.
+            for (var d = new DirectoryInfo(full); d != null; d = d.Parent)
+                if (d.Exists && (d.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            return true;
+        }
+        catch { return false; }
     }
 
     // ---------------- browsing ----------------

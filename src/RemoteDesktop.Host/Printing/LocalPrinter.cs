@@ -258,6 +258,7 @@ public static class LocalPrinter
 
         string defaultPrinter = "";
         try { defaultPrinter = new PrinterSettings().PrinterName ?? ""; } catch { }
+        int wait = 120_000;   // first copy: give the handler time to spool
         for (int i = 0; i < o.Copies; i++)
         {
             var psi = new ProcessStartInfo(o.File)
@@ -272,7 +273,9 @@ public static class LocalPrinter
             {
                 using var p = Process.Start(psi);
                 // Give the handler time to spool before the file is deleted; long-lived apps are left running.
-                if (p != null && !p.WaitForExit(120_000)) break;
+                // A handler that stays open (office suite/viewer) still printed: keep launching the
+                // remaining copies, just stop waiting long for each one.
+                if (p != null && !p.WaitForExit(wait)) wait = 15_000;
             }
             catch (Exception ex) { return (false, $"Aplikasi pencetak untuk {ext} gagal: {ex.Message}"); }
         }

@@ -41,7 +41,9 @@ public sealed class HostPrintService
         var u = _files.ResolveUser();
         if (u is null) return null;
         string dir = Path.Combine(u.Profile, "AppData", "Local", "LiteRemote", "print");
+        if (!HostFileService.IsSafeWriteDir(dir)) { _log.LogWarning("Print folder {Dir} is redirected; refusing.", dir); return null; }
         try { Directory.CreateDirectory(dir); } catch (Exception ex) { _log.LogWarning(ex, "Cannot create print folder."); return null; }
+        if (!HostFileService.IsSafeWriteDir(dir)) return null;   // re-check after create (race)
         Sweep(dir);
         return dir;
     }
@@ -51,7 +53,7 @@ public sealed class HostPrintService
         try
         {
             foreach (var f in Directory.EnumerateFiles(dir))
-                try { if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1)) File.Delete(f); } catch { }
+                try { if ((File.GetAttributes(f) & FileAttributes.ReparsePoint) == 0 && File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1)) File.Delete(f); } catch { }
         }
         catch { }
     }

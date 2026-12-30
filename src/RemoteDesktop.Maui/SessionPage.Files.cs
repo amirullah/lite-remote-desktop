@@ -183,10 +183,17 @@ public partial class SessionPage
         {
             v.OpenPath = local;
             v.Action.Text = "Buka";
-            string? saved = null;
-            try { saved = SaveToPublicDownloads(local, s.Name); } catch { }
-            v.Status.Text = saved != null ? $"Tersimpan di {saved}" : "Tersimpan di aplikasi — tekan Buka";
+            v.Status.Text = "Menyimpan ke Unduhan…";
             FilesSheet.IsVisible = true;
+            string name = s.Name;
+            // Copying up to 4 GB into MediaStore must not block the UI thread (ANR).
+            _ = Task.Run(() =>
+            {
+                string? saved = null;
+                try { saved = SaveToPublicDownloads(local, name); } catch { }
+                MainThread.BeginInvokeOnMainThread(() =>
+                    v.Status.Text = saved != null ? $"Tersimpan di {saved}" : "Tersimpan di aplikasi — tekan Buka");
+            });
         }
     }
 

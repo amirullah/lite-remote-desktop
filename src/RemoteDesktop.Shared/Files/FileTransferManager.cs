@@ -251,6 +251,10 @@ public sealed class FileTransferManager : IDisposable
             }
         }
         catch (InvalidDataException) { /* malformed peer message: ignore */ }
+        // A transfer cancelled/disposed on another thread while its chunk was in flight: that transfer
+        // is already gone — never let it tear down the whole session (video/input share this loop).
+        catch (ObjectDisposedException) { }
+        catch (IOException) { }
     }
 
     private async Task OnOfferAsync(FileOffer offer)
@@ -265,10 +269,11 @@ public sealed class FileTransferManager : IDisposable
 
         if (_in.ContainsKey(offer.Id)) { await TrySendAsync(FileTransferCodec.Answer(new FileAnswer(offer.Id, false, "ID transfer sudah dipakai."))).ConfigureAwait(false); return; }
         if (offer.Size < 0 || offer.Size > FileTransferProtocol.MaxFileSize) { await Refuse("File terlalu besar (maks 4 GB).").ConfigureAwait(false); return; }
-        if (_in.Count >= FileTransferProtocol.MaxConcurrentIncoming) { await Refuse("Terlalu banyak transfer berjalan.").ConfigureAwait(false); return; }
-
         IncomingDecision decision;
+        // Downloads we asked for are always taken (the user chose them; the count is bounded by their
+        // own requests). The concurrency cap only guards unsolicited offers.
         if (_expected.TryRemove(offer.Id, out var dir)) decision = IncomingDecision.Accept(dir);
+        else if (_in.Count >= FileTransferProtocol.MaxConcurrentIncoming) { await Refuse("Terlalu banyak transfer berjalan.").ConfigureAwait(false); return; }
         else if (ResolveIncoming is { } resolve)
         {
             try { decision = resolve(offer with { Name = name }); }
