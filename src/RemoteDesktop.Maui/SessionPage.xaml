@@ -32,6 +32,11 @@
     <Grid RowDefinitions="*,Auto">
         <!-- Full-screen remote picture (letterboxed/zoomed inside the view) -->
         <ctrl:RemoteScreenView x:Name="Screen" Grid.Row="0"/>
+        <!-- Trackpad mode: the video has no mouse pointer, so draw one where the virtual cursor is. -->
+        <AbsoluteLayout x:Name="CursorLayer" Grid.Row="0" InputTransparent="True" IsVisible="False">
+            <Path x:Name="CursorArrow" Fill="White" Stroke="Black" StrokeThickness="1.2"
+                  Data="M0,0 L0,17 L4.5,13 L7.5,20 L10.5,18.8 L7.6,12 L13,12 Z"/>
+        </AbsoluteLayout>
 
         <Label x:Name="StatusLabel" Grid.Row="0"
                Text="Menghubungkan…" TextColor="White" FontSize="15"
@@ -50,6 +55,7 @@
                              HorizontalOptions="End" VerticalOptions="Center">
             <VerticalStackLayout x:Name="ActionsPanel" Spacing="6" IsVisible="False">
             <Button x:Name="MonitorBtn" Text="🖥  Layar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Monitor_Clicked" IsVisible="False"/>
+            <Button x:Name="TrackpadBtn" Text="🖱  Mode trackpad: mati" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Trackpad_Clicked"/>
             <Button x:Name="RotateBtn" Text="⟲  Putar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Rotate_Clicked"/>
             <Button x:Name="KeyboardBtn" Text="⌨  Keyboard" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Keyboard_Clicked"/>
             <Button x:Name="FitBtn" Text="⤢  Pas layar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Fit_Clicked" IsVisible="False"/>

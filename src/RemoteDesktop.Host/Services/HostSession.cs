@@ -522,6 +522,20 @@ public sealed class HostSession
 
     private void CaptureLoop(CancellationToken ct)
     {
+        // Keep the PC (and its display, which we are capturing) awake for as long as someone is
+        // actually viewing it — the standard remote-desktop behaviour. ES_CONTINUOUS is per-thread,
+        // so it is cleared automatically when this thread ends with the session.
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+        try { CaptureLoopCore(ct); }
+        finally { SetThreadExecutionState(ES_CONTINUOUS); }
+    }
+
+    private const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1, ES_DISPLAY_REQUIRED = 0x2;
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint flags);
+
+    private void CaptureLoopCore(CancellationToken ct)
+    {
         var encoder = new JpegTileEncoder();
         var scaler = new FrameScaler();
         // H.264 path (physical PCs with a hardware encoder). Created lazily when the client asks for

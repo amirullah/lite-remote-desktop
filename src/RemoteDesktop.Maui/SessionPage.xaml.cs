@@ -54,6 +54,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         _settings = settings ?? new SessionSettings { PreferredCodec = VideoCodec.H264, MaxFps = 30, TargetFps = 30, Quality = 65 };
         Title = title;
         _gestures = new TouchGestures(_viewport, this, (float)DeviceDisplay.MainDisplayInfo.Density);
+        SetTrackpad(Preferences.Default.Get("trackpad", false), save: false);
 
         Screen.SurfaceReady += OnSurfaceReady;
         Screen.Touch += OnTouch;
@@ -367,6 +368,7 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     {
         if (!_viewport.IsReady) return;
         Screen.SetContentRect(_viewport.Left, _viewport.Top, _viewport.ContentWidth, _viewport.ContentHeight);
+        PlaceCursor();
         FitBtn.IsVisible = _viewport.Zoom > 1.01f;
     }
 
@@ -408,6 +410,28 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     public void Wheel(int deltaY, float nx, float ny)
         => _ = _session?.SendWheelAsync(0, (short)deltaY, Viewport.ToWire(nx), Viewport.ToWire(ny));
     public void ViewportChanged() => ApplyViewport();
+    public void CursorChanged() => PlaceCursor();
+
+    // ---- trackpad mode ----
+    private void Trackpad_Clicked(object? sender, EventArgs e) => SetTrackpad(!_gestures.TrackpadMode, save: true);
+
+    private void SetTrackpad(bool on, bool save)
+    {
+        _gestures.TrackpadMode = on;
+        TrackpadBtn.Text = on ? "🖱  Mode trackpad: aktif" : "🖱  Mode trackpad: mati";
+        CursorLayer.IsVisible = on;
+        if (save) Preferences.Default.Set("trackpad", on);
+        if (on) { Move(_gestures.CursorX, _gestures.CursorY); PlaceCursor(); }
+    }
+
+    private void PlaceCursor()
+    {
+        if (!_gestures.TrackpadMode || !_viewport.IsReady || Screen.PixelWidth <= 0) return;
+        double k = Screen.Width / Screen.PixelWidth;   // view pixels → layout units
+        double x = (_viewport.Left + _gestures.CursorX * _viewport.ContentWidth) * k;
+        double y = (_viewport.Top + _gestures.CursorY * _viewport.ContentHeight) * k;
+        AbsoluteLayout.SetLayoutBounds(CursorArrow, new Rect(x, y, 16, 22));
+    }
 
 #if MACCATALYST
     private bool MapPointer(PointerEventArgs e, out float nx, out float ny)

@@ -8,6 +8,8 @@ public interface IRemoteInputSink
     void Wheel(int deltaY, float nx, float ny);
     /// <summary>The view transform changed (zoom/pan) — re-apply it to the screen.</summary>
     void ViewportChanged();
+    /// <summary>Trackpad mode moved the virtual cursor — redraw it.</summary>
+    void CursorChanged();
 }
 
 /// <summary>
@@ -44,6 +46,25 @@ public sealed class TouchGestures
     private MultiIntent _intent;
     private float _startDist, _startCx, _startCy;
 
+    // ---- trackpad mode: the screen acts like a laptop touchpad; a virtual cursor is moved relatively ----
+    /// <summary>When true: one-finger drag moves the cursor, tap = click at the cursor, hold-then-move =
+    /// drag, two-finger tap = right click, two-finger drag = scroll. When false: direct touch.</summary>
+    public bool TrackpadMode { get; set; }
+    /// <summary>Virtual cursor position (0..1 of the remote screen), trackpad mode only.</summary>
+    public float CursorX { get; private set; } = 0.5f;
+    public float CursorY { get; private set; } = 0.5f;
+    private const float TrackpadGain = 1.6f;
+    private bool _tpDrag;
+
+    private void MoveCursorBy(float dxView, float dyView)
+    {
+        if (!_vp.IsReady) return;
+        CursorX = Math.Clamp(CursorX + dxView * TrackpadGain / _vp.ContentWidth, 0f, 1f);
+        CursorY = Math.Clamp(CursorY + dyView * TrackpadGain / _vp.ContentHeight, 0f, 1f);
+        _sink.Move(CursorX, CursorY);
+        _sink.CursorChanged();
+    }
+
     public TouchGestures(Viewport viewport, IRemoteInputSink sink, float density = 1f)
     {
         _vp = viewport;
@@ -68,6 +89,20 @@ public sealed class TouchGestures
     {
         switch (_mode)
         {
+            case Mode.Pending when TrackpadMode:
+                if (count >= 2) { BeginMulti(x, y, x2, y2, nowMs); return; }
+                if (Dist(x, y, _downX, _downY) <= _slop) return;
+                _mode = Mode.Dragging;   // trackpad: "Dragging" = moving the cursor (button held only if _tpDrag)
+                goto case Mode.Dragging;
+            case Mode.Dragging when TrackpadMode:
+                if (count >= 2) { if (_tpDrag) { _sink.Button(false, false, CursorX, CursorY); _tpDrag = false; } BeginMulti(x, y, x2, y2, nowMs); return; }
+                MoveCursorBy(x - _lastX, y - _lastY);
+                _lastX = x; _lastY = y;
+                return;
+            case Mode.LongPressed when TrackpadMode && _tpDrag:
+                MoveCursorBy(x - _lastX, y - _lastY);
+                _lastX = x; _lastY = y;
+                return;
             case Mode.Pending:
                 if (count >= 2) { BeginMulti(x, y, x2, y2, nowMs); return; }
                 if (Dist(x, y, _downX, _downY) <= _slop) return;
@@ -93,6 +128,18 @@ public sealed class TouchGestures
     /// <param name="count">Fingers still on the screen after this one lifted.</param>
     public void Up(int count, float x, float y, long nowMs)
     {
+        if (TrackpadMode && _mode is Mode.Pending or Mode.Dragging or Mode.LongPressed)
+        {
+            if (count > 0) return;
+            if (_mode == Mode.Pending)
+            {
+                _sink.Button(false, true, CursorX, CursorY);   // tap = click where the cursor is
+                _sink.Button(false, false, CursorX, CursorY);
+            }
+            if (_tpDrag) { _sink.Button(false, false, CursorX, CursorY); _tpDrag = false; }
+            _mode = Mode.Idle;
+            return;
+        }
         switch (_mode)
         {
             case Mode.Pending:
@@ -112,7 +159,7 @@ public sealed class TouchGestures
                 if (count > 0) return;   // wait for the last finger
                 if (!_multiMoved && nowMs - _multiAt <= TwoFingerTapMs)
                 {
-                    var (rx, ry) = _vp.ViewToRemote(_lastCx, _lastCy);
+                    var (rx, ry) = TrackpadMode ? (CursorX, CursorY) : _vp.ViewToRemote(_lastCx, _lastCy);
                     _sink.Move(rx, ry);
                     _sink.Button(true, true, rx, ry);
                     _sink.Button(true, false, rx, ry);
@@ -128,6 +175,7 @@ public sealed class TouchGestures
     /// <summary>The OS cancelled the gesture (e.g. a system swipe): release anything held.</summary>
     public void Cancel()
     {
+        if (_tpDrag) { _sink.Button(false, false, CursorX, CursorY); _tpDrag = false; }
         if (_mode == Mode.Dragging)
         {
             var (ux, uy) = _vp.ViewToRemote(_lastX, _lastY);
@@ -140,6 +188,15 @@ public sealed class TouchGestures
     public void Tick(long nowMs)
     {
         if (_mode != Mode.Pending || nowMs - _downAt < LongPressMs) return;
+        if (TrackpadMode)
+        {
+            // Hold still, then move = drag (select text, move windows) — like a touchpad's tap-and-hold.
+            _sink.Button(false, true, CursorX, CursorY);
+            _tpDrag = true;
+            _lastX = _downX; _lastY = _downY;
+            _mode = Mode.LongPressed;
+            return;
+        }
         var (rx, ry) = _vp.ViewToRemote(_downX, _downY);
         _sink.Move(rx, ry);
         _sink.Button(true, true, rx, ry);
@@ -206,7 +263,7 @@ public sealed class TouchGestures
                 int send = (int)_wheelAcc;
                 if (Math.Abs(send) >= 15)
                 {
-                    var (rx, ry) = _vp.ViewToRemote(cx, cy);
+                    var (rx, ry) = TrackpadMode ? (CursorX, CursorY) : _vp.ViewToRemote(cx, cy);
                     _sink.Wheel(send, rx, ry);
                     _wheelAcc -= send;
                 }
