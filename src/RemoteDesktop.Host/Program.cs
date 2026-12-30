@@ -275,6 +275,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         var autostart = new ToolStripMenuItem("Jalankan otomatis saat Windows mulai", null, (_, _) => ToggleAutostart());
         menu.Items.Add(autostart);
+        menu.Items.Add("Riwayat koneksi…", null, (_, _) => OpenConnectionLog());
         menu.Items.Add("Periksa pembaruan sekarang", null, async (_, _) => await CheckForUpdateAsync(manual: true));
         menu.Opening += (_, _) => autostart.Checked = IsAutostartEnabled();
         _loginItem = new ToolStripMenuItem("", null, (_, _) => ToggleLoginSupport());
@@ -396,6 +397,19 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_server != null) await _server.DisposeAsync();
         StartServer();
+    }
+
+    /// <summary>Show who connected, when and from where (tray + SYSTEM daemon share the file).</summary>
+    private void OpenConnectionLog()
+    {
+        var path = Services.ConnectionLog.FilePath;
+        if (!File.Exists(path))
+        {
+            MessageBox.Show("Belum ada riwayat koneksi.", "LiteRemote Host", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true }); }
+        catch (Exception ex) { MessageBox.Show("Tidak bisa membuka riwayat: " + ex.Message, "LiteRemote Host"); }
     }
 
     private void ShowStatus()

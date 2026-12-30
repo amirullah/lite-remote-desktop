@@ -160,6 +160,7 @@ public sealed class HostServer : IAsyncDisposable
         if (IsLockedOut(throttleKey))
         {
             _log.LogWarning("Rejected {Remote}: too many failed logins, temporarily locked out.", remote);
+            ConnectionLog.Write("DIBLOKIR", remote, "terlalu banyak password salah — ditolak sementara");
             transport.Dispose();
             return;
         }
@@ -175,6 +176,7 @@ public sealed class HostServer : IAsyncDisposable
         void ReleaseSlot() { if (Interlocked.Exchange(ref slotHeld, 0) == 1) _handshakeSlots.Release(); }
 
         var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        DateTime? connectedAt = null;
         try
         {
             // The TLS handshake holds a pre-auth slot, so it MUST be bounded: otherwise 8 silent peers
@@ -200,6 +202,8 @@ public sealed class HostServer : IAsyncDisposable
                 if (ok)
                 {
                     ResetFailures(throttleKey);
+                    connectedAt = DateTime.UtcNow;
+                    ConnectionLog.Write("MASUK", remote, (session!.AuthDescription) + (session.IsAux ? " — cetak/file di latar" : " — mengendalikan PC"));
                     // A background print/file helper shares the seat instead of taking it.
                     if (session!.IsAux) return;
                     // Evict the existing controller only once the newcomer has proven who it is —
@@ -213,6 +217,7 @@ public sealed class HostServer : IAsyncDisposable
                 }
                 else
                 {
+                    ConnectionLog.Write("GAGAL", remote, session!.AuthDescription + " salah");
                     var delay = RecordFailure(throttleKey);
                     _log.LogWarning("Failed login from {Remote}; delaying {Delay}s.", remote, delay.TotalSeconds);
                     await Task.Delay(delay, authCt).ConfigureAwait(false);
@@ -222,6 +227,7 @@ public sealed class HostServer : IAsyncDisposable
         }
         finally
         {
+            if (connectedAt is { } at) ConnectionLog.Write("KELUAR", remote, "durasi " + ConnectionLog.FormatDuration(DateTime.UtcNow - at));
             ReleaseSlot();
             // Clear the seat only if it is still ours; a newer session may already own it.
             Interlocked.CompareExchange(ref _currentCts, null, sessionCts);

@@ -323,6 +323,7 @@ public sealed class HostSession
                 return false;
             }
 
+            AuthDescription = resp.Method == AuthMethod.Google ? "login Google" : "password";
             bool ok = resp.Method switch
             {
                 AuthMethod.Password => _config.HasPassword && PasswordHasher.Verify(resp.Secret, _config.PasswordHash!),
@@ -345,11 +346,15 @@ public sealed class HostSession
     /// <summary>Background helper connection (print/files only): never evicts the controller, no screen/input.</summary>
     public bool IsAux { get; private set; }
 
+    /// <summary>How the peer tried to sign in ("password" / "login Google <email>"), for the connection log.</summary>
+    public string AuthDescription { get; private set; } = "password";
+
     private async Task<bool> VerifyGoogleAsync(string idToken, CancellationToken ct)
     {
         if (_google is null) return false;
         var id = await _google.VerifyAsync(idToken, ct).ConfigureAwait(false);
         if (id is null || !id.EmailVerified) return false;
+        AuthDescription = "login Google " + id.Email;
         bool allowed = _config.AllowedGoogleEmails.Any(e => string.Equals(e, id.Email, StringComparison.OrdinalIgnoreCase));
         if (!allowed) _log.LogWarning("Google login for {Email} rejected: not in allow-list.", id.Email);
         return allowed;

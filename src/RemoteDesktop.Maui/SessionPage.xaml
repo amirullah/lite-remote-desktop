@@ -54,6 +54,8 @@
         <VerticalStackLayout x:Name="ActionsDock" Grid.Row="0" Spacing="6" Margin="0,0,6,0"
                              HorizontalOptions="End" VerticalOptions="Center">
             <VerticalStackLayout x:Name="ActionsPanel" Spacing="6" IsVisible="False">
+            <Label x:Name="NetInfo" Text="Koneksi: mengukur…" TextColor="White" FontSize="12"
+                   BackgroundColor="#B3202634" Padding="10,6" HorizontalOptions="End"/>
             <Button x:Name="MonitorBtn" Text="🖥  Layar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Monitor_Clicked" IsVisible="False"/>
             <Button x:Name="TrackpadBtn" Text="🖱  Mode trackpad: mati" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Trackpad_Clicked"/>
             <Button x:Name="RotateBtn" Text="⟲  Putar" Style="{StaticResource Fab}" HorizontalOptions="End" Clicked="Rotate_Clicked"/>
@@ -66,8 +68,13 @@
             <Border x:Name="MenuHandle" HorizontalOptions="End" WidthRequest="44" HeightRequest="44"
                     BackgroundColor="#B3202634" StrokeThickness="0" Opacity="0.75"
                     StrokeShape="RoundRectangle 22">
-                <Label x:Name="MenuHandleText" Text="☰" TextColor="White" FontSize="18"
-                       HorizontalOptions="Center" VerticalOptions="Center"/>
+                <Grid>
+                    <Label x:Name="MenuHandleText" Text="☰" TextColor="White" FontSize="18"
+                           HorizontalOptions="Center" VerticalOptions="Center"/>
+                    <!-- Connection quality at a glance: green good · yellow slow · red bad. -->
+                    <Ellipse x:Name="NetDot" WidthRequest="9" HeightRequest="9" Fill="Gray"
+                             HorizontalOptions="End" VerticalOptions="Start" Margin="0,5,5,0"/>
+                </Grid>
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Tapped="MenuHandle_Clicked"/>
                     <PanGestureRecognizer PanUpdated="MenuHandle_Pan"/>

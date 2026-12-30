@@ -27,6 +27,10 @@ public sealed class ViewerSession
     /// <summary>Raised when the host announces its monitors (at connect and when they change).</summary>
     public event Action<IReadOnlyList<DisplayInfo>>? DisplaysReceived;
 
+    /// <summary>Round-trip time to the host in ms, measured with Ping/Pong every 2 s.</summary>
+    public event Action<int>? LatencyMeasured;
+    private long _pingSentAt;   // Environment.TickCount64 of the outstanding ping, 0 = none
+
     /// <summary>Raised when the host's clipboard changes (text only is useful on mobile).</summary>
     public event Action<ClipboardData>? ClipboardReceived;
 
@@ -51,9 +55,27 @@ public sealed class ViewerSession
     public async Task RunAsync(SessionSettings settings, CancellationToken ct = default)
     {
         await _channel.SendAsync(PayloadCodec.Settings(settings), ct).ConfigureAwait(false);
+        _ = PingLoopAsync(ct);
 
         try { await PumpAsync(ct).ConfigureAwait(false); }
         finally { Files.Dispose(); Print.Dispose(); }
+    }
+
+    private async Task PingLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(2000, ct).ConfigureAwait(false);
+                long now = Environment.TickCount64;
+                long sent = Interlocked.Read(ref _pingSentAt);
+                if (sent != 0 && now - sent < 5000) continue;   // one ping in flight at a time
+                Interlocked.Exchange(ref _pingSentAt, now);
+                await _channel.SendAsync(Message.Empty(MessageType.Ping), ct).ConfigureAwait(false);
+            }
+        }
+        catch { /* session ending */ }
     }
 
     private async Task PumpAsync(CancellationToken ct)
@@ -80,6 +102,11 @@ public sealed class ViewerSession
                     StatReceived?.Invoke(PayloadCodec.ReadStat(msg.Span));
                     break;
 
+                case MessageType.Pong:
+                    long t0 = Interlocked.Exchange(ref _pingSentAt, 0);
+                    if (t0 != 0) LatencyMeasured?.Invoke((int)(Environment.TickCount64 - t0));
+                    break;
+
                 case MessageType.DisplayList:
                     DisplaysReceived?.Invoke(PayloadCodec.ReadDisplayList(msg.Span));
                     break;
@@ -94,6 +121,10 @@ public sealed class ViewerSession
     /// <summary>Put text on the host's clipboard.</summary>
     public ValueTask SendClipboardTextAsync(string text, CancellationToken ct = default)
         => _channel.SendAsync(ClipboardCodec.Encode(ClipboardData.FromText(text)), ct);
+
+    /// <summary>Put an image (PNG bytes) on the host's clipboard.</summary>
+    public ValueTask SendClipboardImageAsync(byte[] png, CancellationToken ct = default)
+        => _channel.SendAsync(ClipboardCodec.Encode(new ClipboardData(ClipboardFormat.Png, png)), ct);
 
     /// <summary>Change session settings mid-session (e.g. switch to another host monitor).</summary>
     public ValueTask UpdateSettingsAsync(SessionSettings settings, CancellationToken ct = default)

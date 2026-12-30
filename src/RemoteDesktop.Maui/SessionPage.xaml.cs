@@ -221,6 +221,26 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         catch (Exception ex) { ShowStatus("Gagal pindah layar: " + ex.Message); }
     }
 
+    // ---- connection indicator ----
+    private SessionStat? _lastStat;
+    private int _rttMs = -1;
+
+    private void UpdateNetInfo()
+    {
+        if (_rttMs < 0) return;
+        var (label, color) = _rttMs switch
+        {
+            <= 80 => ("bagus", Color.FromArgb("#3FB950")),
+            <= 200 => ("sedang", Color.FromArgb("#D29922")),
+            _ => ("lambat", Color.FromArgb("#E5534B")),
+        };
+        NetDot.Fill = new SolidColorBrush(color);
+        var st = _lastStat;
+        NetInfo.Text = st is null
+            ? $"Koneksi {label} · {_rttMs} ms"
+            : $"Koneksi {label} · {_rttMs} ms · {st.Fps} fps · {st.MbitsPerSecond:0.0} Mbps";
+    }
+
     // ---- floating menu handle ----
     private double _dockStartY;
 
@@ -322,6 +342,12 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         });
         session.ClipboardReceived += clip =>
         {
+            if (clip.Format == Shared.Protocol.ClipboardFormat.Png)
+            {
+                var png = clip.Bytes;
+                Dispatcher.Dispatch(() => { if (gen == _generation) SetPhoneClipboardImage(png); });
+                return;
+            }
             if (clip.Format != Shared.Protocol.ClipboardFormat.Text) return;
             var text = System.Text.Encoding.UTF8.GetString(clip.Bytes);
             Dispatcher.Dispatch(async () =>
@@ -330,6 +356,8 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
                 try { await Clipboard.Default.SetTextAsync(text); _lastClip = text; } catch { }
             });
         };
+        session.StatReceived += st => Dispatcher.Dispatch(() => { if (gen == _generation) { _lastStat = st; UpdateNetInfo(); } });
+        session.LatencyMeasured += ms => Dispatcher.Dispatch(() => { if (gen == _generation) { _rttMs = ms; UpdateNetInfo(); } });
         session.VideoConfigured += (w, h) => Dispatcher.Dispatch(() =>
         {
             if (gen != _generation) return;
@@ -523,6 +551,16 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
     {
         var s = _session;
         if (s is null) return;
+        // An image on the phone clipboard (screenshot, copied photo) goes to the PC as a picture.
+        var image = await Task.Run(GetPhoneClipboardImagePng);
+        if (image is not null)
+        {
+            await s.SendClipboardImageAsync(image);
+            await Task.Delay(300);
+            SendChord(KeyMap.Ctrl, 0x56);
+            KeepKeyboardOpen();
+            return;
+        }
         string? text = null;
         try { text = await Clipboard.Default.GetTextAsync(); } catch { }
         if (string.IsNullOrEmpty(text)) { ShowStatus("Clipboard HP kosong"); HideStatusSoon(); return; }

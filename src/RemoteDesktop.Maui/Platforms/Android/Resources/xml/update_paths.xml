@@ -2,4 +2,6 @@
 <!-- Only the downloaded update APK (cache/updates) is shared with the system installer. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- Images copied on the PC, offered on the phone clipboard as a content:// URI. -->
+    <cache-path name="clipboard" path="clipboard/" />
 </paths>
