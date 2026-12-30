@@ -38,10 +38,29 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
 
     public AndroidVideoDecoder(Surface surface) => _surface = surface;
 
+    // ---- JPEG tiles (hosts without a hardware H.264 encoder: old laptops, VMs) ----
+    // The host then streams JPEG dirty-rects; MediaCodec can't eat those (it used to leave the phone
+    // black). Keep a full-frame bitmap, paint each tile into it and blit it onto the surface.
+    private bool _jpeg;
+    private global::Android.Graphics.Bitmap? _frame;
+
     public void Configure(int width, int height, VideoCodec codec)
     {
         lock (_gate)
         {
+            if (codec == VideoCodec.JpegTiles)
+            {
+                ReleaseCodec();   // the surface can have only one producer: free it for the canvas
+                _jpeg = true;
+                _width = width; _height = height;
+                if (_frame is null || _frame.Width != width || _frame.Height != height)
+                {
+                    _frame?.Recycle();
+                    _frame = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888!);
+                }
+                return;
+            }
+            if (_jpeg) { _jpeg = false; _frame?.Recycle(); _frame = null; _started = false; }
             bool dead = _callback?.Dead == true;
             if (_started && !dead && width == _width && height == _height) return;
             _width = width;
@@ -94,6 +113,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
     public void SubmitFrame(uint frameId, FrameFlags flags, IReadOnlyList<Tile> tiles)
     {
         if (tiles.Count == 0) return;
+        if (_jpeg) { SubmitJpeg(tiles); return; }
         var data = tiles[0].Data;
         bool isKey = flags.HasFlag(FrameFlags.KeyFrame);
 
@@ -147,6 +167,46 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
         }
     }
 
+    private void SubmitJpeg(IReadOnlyList<Tile> tiles)
+    {
+        lock (_gate)
+        {
+            var frame = _frame;
+            if (frame is null) return;
+            using (var c = new global::Android.Graphics.Canvas(frame))
+            {
+                foreach (var t in tiles)
+                {
+                    byte[] bytes = MemoryMarshal.TryGetArray(t.Data, out ArraySegment<byte> seg) && seg.Array is not null && seg.Offset == 0
+                        ? seg.Array : t.Data.ToArray();
+                    using var bmp = global::Android.Graphics.BitmapFactory.DecodeByteArray(bytes, 0, t.Data.Length);
+                    if (bmp is null) continue;
+                    c.DrawBitmap(bmp, t.X, t.Y, null);
+                }
+            }
+            BlitFrame();
+        }
+    }
+
+    /// <summary>Copy the JPEG frame bitmap onto the surface (stretched to the buffer; the view applies zoom/letterbox).</summary>
+    private void BlitFrame()
+    {
+        if (_frame is null) return;
+        global::Android.Graphics.Canvas? canvas = null;
+        try
+        {
+            canvas = _surface.LockCanvas(null);
+            if (canvas is null) return;
+            canvas.DrawBitmap(_frame, null, new global::Android.Graphics.Rect(0, 0, canvas.Width, canvas.Height), _blitPaint);
+        }
+        catch { }
+        finally
+        {
+            if (canvas is not null) try { _surface.UnlockCanvasAndPost(canvas); } catch { }
+        }
+    }
+    private readonly global::Android.Graphics.Paint _blitPaint = new() { FilterBitmap = true };
+
     /// <summary>
     /// Called about once a second. Frames only arrive when the PC screen changes, so a lost keyframe
     /// request (throttled, or the IDR itself dropped) on a static screen used to leave the phone black
@@ -156,7 +216,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
     {
         lock (_gate)
         {
-            if (_width <= 0) return;
+            if (_width <= 0 || _jpeg) return;
             if (_callback?.Dead == true && System.Environment.TickCount64 - _lastBuildFail > 1000) BuildCodec();
             if (_awaitKeyFrame || _codec is null) RequestKeyFrame();
         }
@@ -180,6 +240,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
         lock (_gate)
         {
             _surface = surface;
+            if (_jpeg) { BlitFrame(); return; }
             try { _codec?.SetOutputSurface(surface); }
             catch { BuildCodec(); }   // unsupported (API < 23) or failed: rebuild on the new surface
         }
@@ -203,7 +264,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
 
     public void Dispose()
     {
-        lock (_gate) ReleaseCodec();
+        lock (_gate) { ReleaseCodec(); _frame?.Recycle(); _frame = null; }
     }
 
     /// <summary>MediaCodec async callbacks: collect free input slots; render each decoded frame at once.</summary>
