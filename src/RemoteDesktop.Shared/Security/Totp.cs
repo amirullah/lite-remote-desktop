@@ -38,23 +38,28 @@ public static class Totp
     /// blocks replaying a code already accepted; on success it is updated to the matched step.
     /// </summary>
     public static bool Verify(string secretBase32, string? code, DateTimeOffset now, ref long lastUsedStep)
+        => Check(secretBase32, code, now, ref lastUsedStep) == TotpResult.Ok;
+
+    /// <summary>Like <see cref="Verify"/> but tells a wrong code apart from a correct one that was
+    /// already used (so the user can be told to wait for the next code).</summary>
+    public static TotpResult Check(string secretBase32, string? code, DateTimeOffset now, ref long lastUsedStep)
     {
-        if (string.IsNullOrWhiteSpace(code)) return false;
+        if (string.IsNullOrWhiteSpace(code)) return TotpResult.Invalid;
         code = code.Replace(" ", "").Trim();
-        if (code.Length != Digits || !code.All(char.IsAsciiDigit)) return false;
+        if (code.Length != Digits || !code.All(char.IsAsciiDigit)) return TotpResult.Invalid;
         byte[] key;
-        try { key = Base32Decode(secretBase32); } catch (FormatException) { return false; }
+        try { key = Base32Decode(secretBase32); } catch (FormatException) { return TotpResult.Invalid; }
         long step = StepAt(now);
+        var given = Encoding.ASCII.GetBytes(code);
+        bool reused = false;
         for (long s = step - 1; s <= step + 1; s++)
         {
-            if (s <= lastUsedStep) continue;
-            if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Code(key, s)), Encoding.ASCII.GetBytes(code)))
-            {
-                lastUsedStep = s;
-                return true;
-            }
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Code(key, s)), given)) continue;
+            if (s <= lastUsedStep) { reused = true; continue; }
+            lastUsedStep = s;
+            return TotpResult.Ok;
         }
-        return false;
+        return reused ? TotpResult.Reused : TotpResult.Invalid;
     }
 
     private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -87,3 +92,5 @@ public static class Totp
         return bytes.ToArray();
     }
 }
+
+public enum TotpResult { Ok, Invalid, Reused }

@@ -42,6 +42,10 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
     // The host then streams JPEG dirty-rects; MediaCodec can't eat those (it used to leave the phone
     // black). Keep a full-frame bitmap, paint each tile into it and blit it onto the surface.
     private bool _jpeg;
+    private bool _canvasUsed;   // LockCanvas connected the surface as a CPU producer (sticks until released)
+
+    /// <summary>Gives a fresh surface over the same view (needed before MediaCodec can use it after JPEG).</summary>
+    public Func<Surface?>? RenewSurface { get; set; }
     private global::Android.Graphics.Bitmap? _frame;
 
     public void Configure(int width, int height, VideoCodec codec)
@@ -60,7 +64,16 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
                 }
                 return;
             }
-            if (_jpeg) { _jpeg = false; _frame?.Recycle(); _frame = null; _started = false; }
+            if (_jpeg)
+            {
+                _jpeg = false; _frame?.Recycle(); _frame = null; _started = false;
+                if (_canvasUsed)
+                {
+                    // The canvas stays connected to this surface; MediaCodec would fail to configure on it.
+                    try { if (RenewSurface?.Invoke() is { } fresh) _surface = fresh; } catch { }
+                    _canvasUsed = false;
+                }
+            }
             bool dead = _callback?.Dead == true;
             if (_started && !dead && width == _width && height == _height) return;
             _width = width;
@@ -197,6 +210,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
         {
             canvas = _surface.LockCanvas(null);
             if (canvas is null) return;
+            _canvasUsed = true;
             canvas.DrawBitmap(_frame, null, new global::Android.Graphics.Rect(0, 0, canvas.Width, canvas.Height), _blitPaint);
         }
         catch { }
@@ -240,6 +254,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
         lock (_gate)
         {
             _surface = surface;
+            _canvasUsed = false;
             if (_jpeg) { BlitFrame(); return; }
             try { _codec?.SetOutputSurface(surface); }
             catch { BuildCodec(); }   // unsupported (API < 23) or failed: rebuild on the new surface

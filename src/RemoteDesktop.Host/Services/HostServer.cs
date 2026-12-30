@@ -217,12 +217,17 @@ public sealed class HostServer : IAsyncDisposable
                 }
                 else
                 {
+                    if (session!.FailureIsBenign)
+                    {
+                        ConnectionLog.Write("GAGAL", remote, session.AuthDescription + " sudah dipakai (bukan tebakan)");
+                        return;
+                    }
                     ConnectionLog.Write("GAGAL", remote, session!.AuthDescription + " salah");
                     var delay = RecordFailure(throttleKey);
                     _log.LogWarning("Failed login from {Remote}; delaying {Delay}s.", remote, delay.TotalSeconds);
                     await Task.Delay(delay, authCt).ConfigureAwait(false);
                 }
-            });
+            }, onFirstFactorOk: ReleaseSlot);
             await session.RunAsync(sessionCts.Token).ConfigureAwait(false);
         }
         finally

@@ -404,13 +404,14 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>Show who connected, when and from where (tray + SYSTEM daemon share the file).</summary>
     private void OpenConnectionLog()
     {
-        var path = Services.ConnectionLog.FilePath;
-        if (!File.Exists(path))
+        var lines = Services.ConnectionLog.ReadAll();
+        if (lines.Count == 0)
         {
             MessageBox.Show("Belum ada riwayat koneksi.", "LiteRemote Host", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true }); }
+        var path = Path.Combine(Path.GetTempPath(), "LiteRemote-riwayat-koneksi.txt");
+        try { File.WriteAllLines(path, lines); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true }); }
         catch (Exception ex) { MessageBox.Show("Tidak bisa membuka riwayat: " + ex.Message, "LiteRemote Host"); }
     }
 

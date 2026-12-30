@@ -109,6 +109,9 @@ public sealed class MessageChannel : IAsyncDisposable
     /// backpressure that keeps the encoder from running ahead of the link. Returns false only if the
     /// channel is shutting down.
     /// </summary>
+    /// <summary>Messages waiting in the control lane (for droppable traffic such as audio).</summary>
+    public int PendingControl => _control.Reader.CanCount ? _control.Reader.Count : 0;
+
     public bool TrySend(Message message)
     {
         if (IsUnsendable(message)) return false; // oversized -> caller learns the send didn't happen

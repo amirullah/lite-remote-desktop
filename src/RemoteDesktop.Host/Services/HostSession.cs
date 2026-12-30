@@ -63,9 +63,16 @@ public sealed class HostSession
     // the previous controller only on success and throttle (delay) failed guesses.
     private readonly Func<bool, CancellationToken, Task>? _onAuthResult;
 
+    private readonly Action? _onFirstFactorOk;
+
+    /// <summary>Set when the login failed only because a valid authenticator code was reused — not a guess,
+    /// so the server should not count it toward the lockout.</summary>
+    public bool FailureIsBenign { get; private set; }
+
     public HostSession(MessageChannel channel, HostConfig config, ILogger log,
-        Func<bool, CancellationToken, Task>? onAuthResult = null)
+        Func<bool, CancellationToken, Task>? onAuthResult = null, Action? onFirstFactorOk = null)
     {
+        _onFirstFactorOk = onFirstFactorOk;
         _channel = channel;
         _config = config;
         _log = log;
@@ -306,8 +313,11 @@ public sealed class HostSession
 
         // Give the client a bounded window to respond.
         using var authCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        // With 2FA the user has to open an authenticator app and type a code: allow 2 minutes.
-        authCts.CancelAfter(TimeSpan.FromSeconds(_config.HasTotp ? 120 : 30));
+        // Short for everyone; only a peer that has already proven the password gets the longer window
+        // to type its authenticator code (see the second phase below).
+        authCts.CancelAfter(TimeSpan.FromSeconds(30));
+        bool firstFactorDone = false;
+        string failReason = _config.HasTotp ? "Password atau kode verifikasi salah" : "Invalid credentials";
 
         await foreach (var msg in _channel.Inbound.ReadAllAsync(authCts.Token).ConfigureAwait(false))
         {
@@ -325,29 +335,50 @@ public sealed class HostSession
                 return false;
             }
 
-            AuthDescription = resp.Method == AuthMethod.Google ? "login Google" : "password";
-            bool otpOk = true;
-            bool ok = resp.Method switch
+            bool ok;
+            if (!firstFactorDone)
             {
-                AuthMethod.Password => _config.HasPassword && PasswordHasher.Verify(resp.Secret, _config.PasswordHash!),
-                AuthMethod.Google => await VerifyGoogleAsync(resp.Secret, ct).ConfigureAwait(false),
-                _ => false,
-            };
+                AuthDescription = resp.Method == AuthMethod.Google ? "login Google" : "password";
+                ok = resp.Method switch
+                {
+                    AuthMethod.Password => _config.HasPassword && PasswordHasher.Verify(resp.Secret, _config.PasswordHash!),
+                    AuthMethod.Google => await VerifyGoogleAsync(resp.Secret, ct).ConfigureAwait(false),
+                    _ => false,
+                };
+                // Two-phase 2FA: a client that sent no code yet has proven the password; free its pre-auth
+                // slot, ask for the code (a second AuthRequest) and give the user 2 minutes to type it.
+                if (ok && _config.HasTotp && string.IsNullOrWhiteSpace(resp.Otp))
+                {
+                    firstFactorDone = true;
+                    _onFirstFactorOk?.Invoke();
+                    authCts.CancelAfter(TimeSpan.FromSeconds(120));
+                    await _channel.SendAsync(AuthProtocol.Request(new AuthRequestData(methods, nonce)
+                        { Features = ProtocolInfo.LocalFeatures | ProtocolInfo.FeatureOtpRequired }), ct).ConfigureAwait(false);
+                    continue;
+                }
+            }
+            else ok = true;   // second phase: the password was already verified on this connection
 
             // Second factor: checked only after the first one passed, so a wrong password and a wrong
             // code look the same to the peer (no hint which one was wrong).
             if (ok && _config.HasTotp)
             {
-                lock (OtpLock) otpOk = Totp.Verify(_config.TotpSecret!, resp.Otp, DateTimeOffset.UtcNow, ref _lastOtpStep);
-                if (!otpOk) AuthDescription += " + kode 2FA";
-                ok = otpOk;
+                TotpResult r;
+                lock (OtpLock) r = Totp.Check(_config.TotpSecret!, resp.Otp, DateTimeOffset.UtcNow, ref _lastOtpStep);
+                if (r == TotpResult.Reused)
+                {
+                    FailureIsBenign = true;
+                    failReason = "Kode ini baru saja dipakai — tunggu kode berikutnya di aplikasi authenticator (maks. 30 detik), lalu coba lagi.";
+                }
+                if (r != TotpResult.Ok) AuthDescription += " + kode 2FA";
+                ok = r == TotpResult.Ok;
             }
             IsAux = ok && (resp.Features & ProtocolInfo.FeatureAuxOnly) != 0;
             if (_onAuthResult != null) await _onAuthResult(ok, ct).ConfigureAwait(false);
 
             var token = ok ?Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : "";
             await _channel.SendAsync(
-                AuthProtocol.Result(new AuthResultData(ok, ok ? "ok" : (_config.HasTotp ? "Password atau kode verifikasi salah" : "Invalid credentials"), token)), ct)
+                AuthProtocol.Result(new AuthResultData(ok, ok ? "ok" : failReason, token)), ct)
                 .ConfigureAwait(false);
             return ok;
         }
@@ -423,7 +454,9 @@ public sealed class HostSession
                 case MessageType.AudioControl:
                     if (msg.Length >= 1 && msg.Span[0] != 0)
                     {
-                        _audio ??= new HostAudioStreamer(m => _channel.TrySend(m), _log);
+                        // Audio shares the lossless control lane; if that lane is backing up (stalled
+                        // link) drop sound instead of queueing it ahead of video and input echoes.
+                        _audio ??= new HostAudioStreamer(m => { if (_channel.PendingControl < 12) _channel.TrySend(m); }, _log);
                         _audio.Start();
                     }
                     else _audio?.Stop();
@@ -457,7 +490,10 @@ public sealed class HostSession
                     break;
 
                 case MessageType.Ping:
-                    await _channel.SendAsync(Message.Empty(MessageType.Pong), ct).ConfigureAwait(false);
+                    // Echo the viewer's timestamp (if any) so it can match the answer to its ping.
+                    await _channel.SendAsync(msg.Length is > 0 and <= 16
+                        ? new Message(MessageType.Pong, msg.Span.ToArray())
+                        : Message.Empty(MessageType.Pong), ct).ConfigureAwait(false);
                     break;
 
                 case MessageType.Bye:

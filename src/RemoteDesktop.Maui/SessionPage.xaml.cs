@@ -349,6 +349,16 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
 
         _decoder = CreateDecoder(_surface);
 #if ANDROID
+        if (_decoder is AndroidVideoDecoder rdec)
+            rdec.RenewSurface = () =>
+            {
+                // Called on the network thread; the new Surface becomes the page's current one too.
+                var fresh = Screen.SurfaceRenewer?.Invoke() as global::Android.Views.Surface;
+                if (fresh is not null) _surface = fresh;
+                return fresh;
+            };
+#endif
+#if ANDROID
         // After a dropped/garbled frame the decoder resyncs on a fresh keyframe — let it ask the host.
         if (_decoder is AndroidVideoDecoder ad)
         {

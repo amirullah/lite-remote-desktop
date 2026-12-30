@@ -65,10 +65,13 @@ public sealed class ViewerSession
     public async Task RunAsync(SessionSettings settings, CancellationToken ct = default)
     {
         await _channel.SendAsync(PayloadCodec.Settings(settings), ct).ConfigureAwait(false);
-        _ = PingLoopAsync(ct);
+        // The ping loop lives exactly as long as this run: the caller's token may outlive the link
+        // (a page reconnecting), and a completed channel doesn't make SendAsync throw.
+        using var pingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _ = PingLoopAsync(pingCts.Token);
 
         try { await PumpAsync(ct).ConfigureAwait(false); }
-        finally { Files.Dispose(); Print.Dispose(); }
+        finally { pingCts.Cancel(); Files.Dispose(); Print.Dispose(); }
     }
 
     private async Task PingLoopAsync(CancellationToken ct)
@@ -82,7 +85,9 @@ public sealed class ViewerSession
                 long sent = Interlocked.Read(ref _pingSentAt);
                 if (sent != 0 && now - sent < 5000) continue;   // one ping in flight at a time
                 Interlocked.Exchange(ref _pingSentAt, now);
-                await _channel.SendAsync(Message.Empty(MessageType.Ping), ct).ConfigureAwait(false);
+                // The send time rides in the ping and comes back in its Pong, so the host's own idle
+                // heartbeat Pongs (empty) can't be mistaken for the answer.
+                await _channel.SendAsync(new Message(MessageType.Ping, BitConverter.GetBytes(now)), ct).ConfigureAwait(false);
             }
         }
         catch { /* session ending */ }
@@ -117,8 +122,12 @@ public sealed class ViewerSession
                     break;
 
                 case MessageType.Pong:
-                    long t0 = Interlocked.Exchange(ref _pingSentAt, 0);
-                    if (t0 != 0) LatencyMeasured?.Invoke((int)(Environment.TickCount64 - t0));
+                    if (msg.Length == 8)
+                    {
+                        long echoed = BitConverter.ToInt64(msg.Span);
+                        if (Interlocked.CompareExchange(ref _pingSentAt, 0, echoed) == echoed)
+                            LatencyMeasured?.Invoke((int)(Environment.TickCount64 - echoed));
+                    }
                     break;
 
                 case MessageType.DisplayList:

@@ -215,6 +215,7 @@ public sealed class RemoteConnection : IAsyncDisposable
 
     private async Task<bool> AuthenticateAsync(Credential credential, CancellationToken ct)
     {
+        int authRequests = 0;
         await foreach (var msg in _channel!.Inbound.ReadAllAsync(ct).ConfigureAwait(false))
         {
             if (msg.Type == MessageType.AuthRequest)
@@ -234,7 +235,9 @@ public sealed class RemoteConnection : IAsyncDisposable
                     SetState(ConnectionState.Failed, "Host does not accept the chosen login method.");
                     return false;
                 }
-                if ((req.Features & ProtocolInfo.FeatureOtpRequired) != 0)
+                // 2FA is two-phase: password first; a correct password brings a second AuthRequest, and
+                // only then is the user asked for the authenticator code.
+                if ((req.Features & ProtocolInfo.FeatureOtpRequired) != 0 && ++authRequests >= 2)
                 {
                     string? code = RequestOtp?.Invoke();
                     if (string.IsNullOrWhiteSpace(code))

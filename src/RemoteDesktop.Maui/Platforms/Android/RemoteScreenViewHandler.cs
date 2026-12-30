@@ -18,6 +18,18 @@ public sealed class RemoteScreenViewHandler : ViewHandler<RemoteScreenView, Text
         new PropertyMapper<RemoteScreenView, RemoteScreenViewHandler>(ViewMapper);
 
     private (float l, float t, float w, float h)? _rect;
+    private SurfaceTexture? _texture;
+    private Surface? _current;
+
+    /// <summary>Release the current Surface (disconnects a canvas producer) and wrap the texture again.</summary>
+    private object? Renew()
+    {
+        var tex = _texture;
+        if (tex is null) return null;
+        try { _current?.Release(); } catch { }
+        _current = new Surface(tex);
+        return _current;
+    }
 
     public RemoteScreenViewHandler() : base(ScreenMapper) { }
 
@@ -104,12 +116,17 @@ public sealed class RemoteScreenViewHandler : ViewHandler<RemoteScreenView, Text
         public void OnSurfaceTextureAvailable(SurfaceTexture surface, int width, int height)
         {
             _handler.VirtualView?.SetPixelSize(width, height);
-            _handler.VirtualView?.RaiseSurfaceReady(new Surface(surface));
+            _handler._texture = surface;
+            _handler._current = new Surface(surface);
+            if (_handler.VirtualView is { } v) v.SurfaceRenewer = _handler.Renew;
+            _handler.VirtualView?.RaiseSurfaceReady(_handler._current);
             _handler.ApplyTransform();
         }
 
         public bool OnSurfaceTextureDestroyed(SurfaceTexture surface)
         {
+            _handler._texture = null;
+            _handler._current = null;
             _handler.VirtualView?.RaiseSurfaceDestroyed();
             return true;
         }

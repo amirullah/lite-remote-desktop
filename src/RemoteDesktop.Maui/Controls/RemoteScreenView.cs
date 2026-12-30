@@ -24,6 +24,10 @@ public sealed class RemoteScreenView : View
     public event Action<float, float, float, float>? ContentRectRequested;
 
     public void RaiseSurfaceReady(object surface) => SurfaceReady?.Invoke(surface);
+
+    /// <summary>Set by the native handler: replaces the render surface with a fresh one over the same
+    /// texture (Android: after CPU drawing, a surface can't be handed to MediaCodec any more).</summary>
+    public Func<object?>? SurfaceRenewer { get; set; }
     public void RaiseSurfaceDestroyed() => SurfaceDestroyed?.Invoke();
     public void RaiseTouch(TouchFrame f) => Touch?.Invoke(f);
 

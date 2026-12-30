@@ -38,5 +38,7 @@ public class TotpTests
         Assert.False(Totp.Verify(secret, prev, now, ref last));           // replay rejected
         Assert.False(Totp.Verify(secret, "000000x", now, ref last));
         Assert.False(Totp.Verify(secret, Totp.Code(key, Totp.StepAt(now) + 5), now, ref last));
+        Assert.Equal(TotpResult.Reused, Totp.Check(secret, prev, now, ref last));   // told apart from a guess
+        Assert.Equal(TotpResult.Invalid, Totp.Check(secret, "123456" == prev ? "654321" : "123456", now, ref last));
     }
 }

@@ -47,8 +47,14 @@ public sealed class AndroidAudioPlayer : IDisposable
         int n;
         try { n = _decoder.Decode(packet, _scratch); } catch { return; }
         if (n <= 0) return;
-        while (_queue.Count >= MaxQueuedFrames && _queue.TryTake(out _)) { }   // stay low-latency
-        _queue.Add(_scratch.AsSpan(0, n).ToArray());
+        // Runs on the network thread and may race Dispose(): never throw from here, or the whole
+        // session would drop.
+        try
+        {
+            while (_queue.Count >= MaxQueuedFrames && _queue.TryTake(out _)) { }   // stay low-latency
+            _queue.TryAdd(_scratch.AsSpan(0, n).ToArray());
+        }
+        catch (InvalidOperationException) { }
     }
 
     private void Run()

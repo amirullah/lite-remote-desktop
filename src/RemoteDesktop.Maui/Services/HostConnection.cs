@@ -111,6 +111,7 @@ public static class ViewerConnection
             }, timeout.Token).ConfigureAwait(false);
 
             channel = new MessageChannel(ssl);
+            int authRequests = 0;
 
             await foreach (var msg in channel.Inbound.ReadAllAsync(timeout.Token).ConfigureAwait(false))
             {
@@ -118,7 +119,9 @@ public static class ViewerConnection
                 {
                     try { channel.PeerFeatures = AuthProtocol.ReadRequest(msg.Span).Features; } catch { }
                     string code = "";
-                    if ((channel.PeerFeatures & ProtocolInfo.FeatureOtpRequired) != 0)
+                    // 2FA is two-phase: the first AuthRequest gets the password alone; the host answers a
+                    // correct password with a second AuthRequest, and only then we ask for the code.
+                    if ((channel.PeerFeatures & ProtocolInfo.FeatureOtpRequired) != 0 && ++authRequests >= 2)
                     {
                         // Two-step verification on the PC: ask the user for the authenticator code now
                         // (give them time to open the authenticator app — the host waits up to 2 min).
