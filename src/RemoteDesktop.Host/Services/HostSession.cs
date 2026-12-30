@@ -543,6 +543,8 @@ public sealed class HostSession
         // Throughput becomes max(capture, encode) instead of capture + encode — on GDI hosts
         // (VMs, RDP) that alone nearly doubles the frame rate.
         IScreenCapture? pendingOwner = null;
+        CapturedFrame? lastGood = null;       // last non-empty frame, re-sent when a keyframe is asked on a static screen
+        IScreenCapture? lastGoodOwner = null;
         Task<(CapturedFrame? Frame, long Ms)>? pendingCapture = null;
         // Best-case capture cost seen while the screen is busy. We key the DXGI→GDI demotion off the
         // MINIMUM (not an average) because that isolates the true readback floor from wait-for-change
@@ -669,7 +671,17 @@ public sealed class HostSession
                 sw.Restart();
 
                 if (frame is null || frame.IsEmpty)
-                    continue; // nothing changed; loop straight back for the next event
+                {
+                    // Nothing changed — but if the viewer asked for a keyframe (fresh/reset decoder) we
+                    // must answer now: on a static screen (lock screen, idle desktop) the next change may
+                    // never come and the viewer would stay black. Re-send the last frame as an IDR.
+                    if (_keyFrameRequested && lastGood is { IsEmpty: false } && ReferenceEquals(lastGoodOwner, capture))
+                        frame = lastGood;
+                    else
+                        continue; // loop straight back for the next event
+                }
+                lastGood = frame;
+                lastGoodOwner = capture;
 
                 // Reduced stream resolution. GDI scales at the source (SetTargetSize below already
                 // told it to), so its frame arrives pre-shrunk and we skip the CPU pass. Other

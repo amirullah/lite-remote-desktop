@@ -113,7 +113,7 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
         if (codec is null || cb is null) { RequestKeyFrame(); return; }
 
         // Free input slot; wait only briefly so the network thread (input echo, control) never stalls.
-        if (!cb.FreeInputs.TryTake(out int index, 5))
+        if (!cb.FreeInputs.TryTake(out int index, isKey ? 200 : 5))
         {
             lock (_gate) { _awaitKeyFrame = true; RequestKeyFrame(); }
             return;
@@ -144,6 +144,21 @@ public sealed class AndroidVideoDecoder : IVideoDecoder
                 _awaitKeyFrame = true;
                 RequestKeyFrame();
             }
+        }
+    }
+
+    /// <summary>
+    /// Called about once a second. Frames only arrive when the PC screen changes, so a lost keyframe
+    /// request (throttled, or the IDR itself dropped) on a static screen used to leave the phone black
+    /// forever. Keep asking while we wait for an IDR, and rebuild a dead codec even with no traffic.
+    /// </summary>
+    public void Watchdog()
+    {
+        lock (_gate)
+        {
+            if (_width <= 0) return;
+            if (_callback?.Dead == true && System.Environment.TickCount64 - _lastBuildFail > 1000) BuildCodec();
+            if (_awaitKeyFrame || _codec is null) RequestKeyFrame();
         }
     }
 

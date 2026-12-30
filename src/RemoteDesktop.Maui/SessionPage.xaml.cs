@@ -295,7 +295,17 @@ public partial class SessionPage : ContentPage, IRemoteInputSink
         _decoder = CreateDecoder(_surface);
 #if ANDROID
         // After a dropped/garbled frame the decoder resyncs on a fresh keyframe — let it ask the host.
-        if (_decoder is AndroidVideoDecoder ad) ad.KeyFrameNeeded = () => _ = _session?.RequestKeyFrameAsync();
+        if (_decoder is AndroidVideoDecoder ad)
+        {
+            ad.KeyFrameNeeded = () => _ = _session?.RequestKeyFrameAsync();
+            int wdGen = _generation;
+            Dispatcher.StartTimer(TimeSpan.FromSeconds(1), () =>
+            {
+                if (wdGen != _generation || _cts.IsCancellationRequested || !ReferenceEquals(_decoder, ad)) return false;
+                ad.Watchdog();
+                return true;
+            });
+        }
 #endif
         var session = new ViewerSession(_channel, _decoder);
         _session = session;

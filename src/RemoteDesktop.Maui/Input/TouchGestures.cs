@@ -26,6 +26,7 @@ public sealed class TouchGestures
     private const long TwoFingerTapMs = 300;
     private const float WheelStepPx = 36f; // two-finger travel per wheel notch
     private const int WheelNotch = 120;
+    private readonly float _wheelStepPx;
 
     private enum Mode { Idle, Pending, Dragging, LongPressed, Multi, Finished }
     private Mode _mode = Mode.Idle;
@@ -37,12 +38,18 @@ public sealed class TouchGestures
     private float _lastDist, _lastCx, _lastCy, _wheelAcc;
     private long _multiAt;
     private bool _multiMoved;
+    // Two-finger intent is decided once per touch: fingers always drift apart a little while
+    // scrolling, which used to zoom in by accident and turn every later scroll into a pan.
+    private enum MultiIntent { Undecided, Pinch, Scroll }
+    private MultiIntent _intent;
+    private float _startDist, _startCx, _startCy;
 
     public TouchGestures(Viewport viewport, IRemoteInputSink sink, float density = 1f)
     {
         _vp = viewport;
         _sink = sink;
         _slop = 10f * Math.Max(1f, density);
+        _wheelStepPx = WheelStepPx * Math.Max(1f, density);   // same finger travel per notch on any DPI
     }
 
     /// <param name="count">Fingers currently on the screen (after this event).</param>
@@ -153,8 +160,9 @@ public sealed class TouchGestures
         _multiAt = nowMs;
         _multiMoved = false;
         _wheelAcc = 0;
-        _lastDist = Math.Max(1f, Dist(x, y, x2, y2));
-        _lastCx = (x + x2) / 2; _lastCy = (y + y2) / 2;
+        _intent = MultiIntent.Undecided;
+        _lastDist = _startDist = Math.Max(1f, Dist(x, y, x2, y2));
+        _lastCx = _startCx = (x + x2) / 2; _lastCy = _startCy = (y + y2) / 2;
     }
 
     private void MultiMove(float x, float y, float x2, float y2)
@@ -164,7 +172,17 @@ public sealed class TouchGestures
         float dx = cx - _lastCx, dy = cy - _lastCy;
         float ratio = dist / _lastDist;
 
-        if (Math.Abs(ratio - 1f) > 0.01f)
+        if (_intent == MultiIntent.Undecided)
+        {
+            float spread = Math.Abs(dist - _startDist);
+            float travel = Dist(cx, cy, _startCx, _startCy);
+            if (spread > 3 * _slop && spread > travel) _intent = MultiIntent.Pinch;
+            else if (travel > 1.5f * _slop) _intent = MultiIntent.Scroll;
+            else { _lastDist = dist; _lastCx = cx; _lastCy = cy; return; }   // too early to tell
+            _multiMoved = true;
+        }
+
+        if (_intent == MultiIntent.Pinch && Math.Abs(ratio - 1f) > 0.005f)
         {
             _vp.ZoomAt(ratio, cx, cy);
             _sink.ViewportChanged();
@@ -180,11 +198,18 @@ public sealed class TouchGestures
             }
             else
             {
+                if (_intent != MultiIntent.Scroll) { _lastDist = dist; _lastCx = cx; _lastCy = cy; return; }
                 // Natural scrolling: fingers up → content moves up → wheel "down" (negative delta).
-                _wheelAcc += dy;
-                var (rx, ry) = _vp.ViewToRemote(cx, cy);
-                while (_wheelAcc >= WheelStepPx) { _sink.Wheel(WheelNotch, rx, ry); _wheelAcc -= WheelStepPx; }
-                while (_wheelAcc <= -WheelStepPx) { _sink.Wheel(-WheelNotch, rx, ry); _wheelAcc += WheelStepPx; }
+                // Smooth: send fractional notches (Windows accepts any delta, not just ±120), so
+                // pages follow the fingers instead of jumping 3 lines at a time.
+                _wheelAcc += dy * WheelNotch / _wheelStepPx;
+                int send = (int)_wheelAcc;
+                if (Math.Abs(send) >= 15)
+                {
+                    var (rx, ry) = _vp.ViewToRemote(cx, cy);
+                    _sink.Wheel(send, rx, ry);
+                    _wheelAcc -= send;
+                }
             }
         }
         _lastDist = dist; _lastCx = cx; _lastCy = cy;
